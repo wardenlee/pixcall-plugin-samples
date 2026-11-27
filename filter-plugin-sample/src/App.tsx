@@ -364,6 +364,18 @@ export default function App() {
     })
   }, [])
 
+  /** 用给定集合整体替换已选范围（面板「全选结果」的默认替换语义） */
+  const replaceFolders = useCallback((ids: string[]) => {
+    setScope((prev) => {
+      if (ids.length === 0) return { kind: 'all' }
+      return {
+        kind: 'folders',
+        ids: [...new Set(ids)],
+        includeSub: prev.kind === 'folders' ? prev.includeSub : lastIncludeSubRef.current,
+      }
+    })
+  }, [])
+
   /** 批量反选（面板的「反选」，只作用于搜索结果集合） */
   const invertFolders = useCallback((ids: string[]) => {
     setScope((prev) => {
@@ -566,6 +578,7 @@ export default function App() {
           onSelectAll={selectAll}
           onToggleFolder={toggleFolder}
           onSelectFolders={selectFolders}
+          onReplaceFolders={replaceFolders}
           onInvertFolders={invertFolders}
           onToggleIncludeSub={toggleIncludeSub}
           onRefreshFolders={() => void refreshFolders()}

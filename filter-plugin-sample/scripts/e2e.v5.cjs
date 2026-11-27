@@ -393,7 +393,57 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await wait(300)
   eq('取消全选 → 全库 500', await scopeCount(), 500)
   ok('胶囊回到「全库」', (await page.locator('.scope-main').innerText()).includes('全库'), await page.locator('.scope-main').innerText())
-  // 恢复给下一节用：只选 F1 + F2
+
+  console.log('\n== 5c. 全选语义：替换 / 追加 · 已选拆分 · 只看已选（v0.3.5） ==')
+  // 5b 结束时面板还开着，这里只在没开时才点 ▾（直接 openPanel 会把它点关）
+  if ((await page.locator('.scope-panel').count()) === 0) await openPanel()
+  await wait(150)
+  eq(
+    '默认全选语义 = 替换',
+    (await page.locator('.scope-mode button[aria-pressed="true"]').innerText()).trim(),
+    '替换',
+  )
+  const selCount = async () => (await page.locator('.scope-selcount').innerText()).replace(/\s+/g, '')
+  // ① 替换：搜索「同业」得到 1 个 → 全选 → 已选只剩它（之前的结果不会残留）
+  await page.locator('.scope-search').fill('同业')
+  await wait(250)
+  await page.locator('.scope-bulk input[type="checkbox"]').click()
+  await wait(250)
+  eq('替换模式：已选被换成搜索结果（F2=80）', await scopeCount(), 80)
+  ok('计数拆分「已选1（结果内1/结果外0）」', /已选1（结果内1\/结果外0）/.test(await selCount()), await selCount())
+  // 关掉「含子文件夹」，让 F1=300 / F2=80 / 并集=380 与「全库 500」区分开（本节末尾会勾回）
+  await page.getByRole('checkbox', { name: '含子文件夹' }).first().uncheck()
+  await wait(200)
+  // ② 追加：搜索「品牌珠宝」得到 1 个 → 全选 → 并入（F1 300 + F2 80 = 380）
+  await page.locator('.scope-mode button', { hasText: '追加' }).click()
+  await wait(150)
+  await page.locator('.scope-search').fill('品牌珠宝')
+  await wait(250)
+  await page.locator('.scope-bulk input[type="checkbox"]').click()
+  await wait(250)
+  eq('追加模式：并入已选（F1 300 + F2 80 = 380）', await scopeCount(), 380)
+  ok('计数拆分「已选2（结果内1/结果外1）」', /已选2（结果内1\/结果外1）/.test(await selCount()), await selCount())
+  // ③ 只看已选：结果外的已选项单独列出并打标
+  await page.locator('.scope-only').click()
+  await wait(200)
+  await page.screenshot({ path: path.join(ROOT, 'shot-v7-2-scope-modes.png') })
+  eq('只看已选：结果外的已选文件夹单独列 1 行', await page.locator('.folder-row-wrap.is-outside').count(), 1)
+  ok('结果外行有「不在当前结果」标记', (await page.locator('.folder-out-tag').innerText()).includes('不在当前结果'))
+  await page.locator('.folder-row-wrap.is-outside input[type="checkbox"]').click()
+  await wait(250)
+  eq('取消结果外的项后只剩 F1 = 300', await scopeCount(), 300)
+  eq('结果外标记消失', await page.locator('.folder-row-wrap.is-outside').count(), 0)
+  await page.locator('.scope-only').click()
+  await wait(150)
+  // 恢复给下一节用：先勾回「含子文件夹」，再只选 F1 + F2
+  await page.getByRole('checkbox', { name: '含子文件夹' }).first().check()
+  await wait(150)
+  await page.locator('.scope-search').fill('')
+  await wait(200)
+  await page.locator('.scope-mode button', { hasText: '替换' }).click()
+  await wait(150)
+  await page.locator('.scope-quick-btn', { hasText: '全库' }).first().click()
+  await wait(200)
   await toggleFolder('01-品牌珠宝空间')
   await toggleFolder('02-同业珠宝空间')
   await closePanel()
@@ -476,7 +526,42 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     return { labels, media: Boolean(document.querySelector('.viewer-media')), text: document.querySelector('.viewer').innerText }
   })
   ok('单图页三图标齐全', ['还原', '放大', '关闭'].every((x) => viewer.labels.includes(x)), viewer.labels.join(' / '))
-  ok('单图页有返回箭头', (await page.locator('.viewer-back').count()) === 1)
+  const vGroup = await page.evaluate(() =>
+    [...document.querySelectorAll('.viewer-bar .win-group button')].map((b) => b.getAttribute('aria-label')),
+  )
+  eq('单图页窗口图标组合并为「返回|还原|放大|关闭」', vGroup.join('|'), '返回|还原|放大|关闭')
+  ok('单图页左栏已无独立返回按钮', (await page.locator('.viewer-back').count()) === 0)
+  await page.locator('.viewer-bar .win-group [aria-label="返回"]').click()
+  await wait(250)
+  ok(
+    '点右上角「返回」→ 回到缩略图网格',
+    (await page.locator('.viewer').count()) === 0 && (await page.locator('.grid-cell').count()) > 0,
+  )
+  await page.locator('.grid-cell').first().click()
+  await page.waitForSelector('.viewer')
+  await wait(200)
+  // 窄窗（820×560）下顶栏多了第 4 个图标，检查不溢出、图标组不出界
+  await page.setViewportSize({ width: 820, height: 560 })
+  await wait(300)
+  const v820 = await page.evaluate(() => {
+    const bar = document.querySelector('.viewer-bar')
+    const group = document.querySelector('.viewer-bar .win-group')
+    return {
+      vw: window.innerWidth,
+      barScrollW: bar.scrollWidth,
+      barClientW: bar.clientWidth,
+      docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      groupRight: Math.round(group.getBoundingClientRect().right),
+      btns: [...group.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')),
+    }
+  })
+  ok(
+    '820 窄窗：单图页顶栏不横向溢出、图标组不出界',
+    v820.barScrollW <= v820.barClientW + 1 && v820.docOverflow <= 0 && v820.groupRight <= v820.vw && v820.btns.length === 4,
+    JSON.stringify(v820),
+  )
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await wait(300)
   const beforeIdx = await page.evaluate(() => document.querySelector('.viewer-meta').innerText)
   await page.mouse.wheel(0, 200)
   await wait(300)
@@ -584,10 +669,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const viewerRect = await rectOf('.viewer-body')
   const cmpPos = await page.evaluate(() => {
     const x = (s) => Math.round(document.querySelector(s).getBoundingClientRect().x)
-    return { back: x('.viewer-back'), cmp: x('.viewer-compare'), title: x('.viewer-title'), win: x('.viewer-bar .win-group') }
+    return {
+      cmp: x('.viewer-compare'),
+      title: x('.viewer-title'),
+      back: x('.viewer-bar .win-group [aria-label="返回"]'),
+      restore: x('.viewer-bar .win-group [aria-label="还原"]'),
+      win: x('.viewer-bar .win-group'),
+    }
   })
-  ok('单图页「对比」在左侧（返回箭头后、标题前）', cmpPos.cmp > cmpPos.back && cmpPos.cmp < cmpPos.title, JSON.stringify(cmpPos))
-  ok('单图页「对比」不再贴右上角', cmpPos.win - cmpPos.cmp > 400, JSON.stringify(cmpPos))
+  ok('单图页「对比」在标题前（左侧）', cmpPos.cmp < cmpPos.title, JSON.stringify(cmpPos))
+  ok(
+    '单图页「返回」在右上角、紧挨「还原」左侧（同一组）',
+    cmpPos.back > cmpPos.cmp && cmpPos.back < cmpPos.restore && cmpPos.restore - cmpPos.back < 60 && cmpPos.back > 1000,
+    JSON.stringify(cmpPos),
+  )
   await page.locator('.viewer-compare').click()
   await page.waitForSelector('.picker-mask')
   await page.screenshot({ path: path.join(ROOT, 'shot-v6-2-picker.png') })
@@ -683,6 +778,83 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await open('?nohost=1')
   eq('无右键上下文 → 恢复上次范围 F2 = 80', await scopeCount(), 80)
   ok('胶囊显示 F2', (await page.locator('.scope-main').innerText()).includes('02-同业珠宝空间'), await page.locator('.scope-main').innerText())
+
+  console.log('\n== 12b. 范围面板布局：文件夹显示区不被顶部挤占（v0.3.6） ==')
+  // ① 先量「文件夹很少」时的面板高度
+  await openPanel()
+  await wait(200)
+  const panelSmall = await rectOf('.scope-panel')
+  // ② 往 mock 的文件夹列表里注入 40 个文件夹，点「刷新文件夹列表」让树重建
+  const injected = await page.evaluate(async () => {
+    const r = await window.__PIXCALL_PRELOAD_API__.request('library.folders.list', {})
+    const list = r.result.folders
+    const before = list.length
+    for (let i = 0; i < 40; i++) list.push({ id: 'extra' + i, name: `扩展文件夹-${i}`, parentId: '1', fileCount: 5, inTrash: false })
+    return { before, after: list.length }
+  })
+  eq('注入文件夹成功（4 → 44）', `${injected.before}→${injected.after}`, '4→44')
+  await page.locator('.scope-foot .btn-ghost').click()
+  await wait(500)
+  if ((await page.locator('.scope-panel').count()) === 0) await openPanel()
+  await wait(200)
+  const panelBig = await page.evaluate(() => {
+    const panel = document.querySelector('.scope-panel')
+    const list = document.querySelector('.folder-list')
+    const pr = panel.getBoundingClientRect()
+    const lr = list.getBoundingClientRect()
+    return {
+      vh: window.innerHeight,
+      panelH: Math.round(pr.height),
+      panelBottom: Math.round(pr.bottom),
+      listH: Math.round(lr.height),
+      listScrollH: list.scrollHeight,
+      listClientH: list.clientHeight,
+      topH: Math.round(lr.top - pr.top),
+      computedListMax: getComputedStyle(list).maxHeight,
+      computedPanelMax: getComputedStyle(panel).maxHeight,
+    }
+  })
+  ok('顶部变高时面板整体向下扩充（面板更高）', panelBig.panelH > panelSmall.h, JSON.stringify({ small: panelSmall.h, big: panelBig.panelH }))
+  ok('文件夹显示区不再被 260px 卡住', panelBig.listH > 260, JSON.stringify(panelBig))
+  ok(
+    '列表区留足空间后内容多于可见 → 内部滚动',
+    panelBig.listScrollH > panelBig.listClientH && panelBig.computedListMax === 'none',
+    JSON.stringify({ scrollH: panelBig.listScrollH, clientH: panelBig.listClientH, max: panelBig.computedListMax }),
+  )
+  ok(
+    '面板不越界（底部不超过视口、未盖满窗口）',
+    panelBig.panelBottom <= panelBig.vh && panelBig.panelH < panelBig.vh - 100,
+    JSON.stringify({ panelH: panelBig.panelH, bottom: panelBig.panelBottom, vh: panelBig.vh }),
+  )
+  // ③ 窄窗（820×560）：面板按视口收窄上限，仍不得溢出、不得盖满窗口
+  await page.setViewportSize({ width: 820, height: 560 })
+  await wait(300)
+  if ((await page.locator('.scope-panel').count()) === 0) await openPanel()
+  await wait(200)
+  const panel820 = await page.evaluate(() => {
+    const panel = document.querySelector('.scope-panel')
+    const list = document.querySelector('.folder-list')
+    const pr = panel.getBoundingClientRect()
+    return {
+      vh: window.innerHeight,
+      panelH: Math.round(pr.height),
+      panelBottom: Math.round(pr.bottom),
+      listH: Math.round(list.getBoundingClientRect().height),
+      panelMax: getComputedStyle(panel).maxHeight,
+    }
+  })
+  ok(
+    '820×560 窄窗：面板按视口剩余空间收窄、不溢出、列表区仍留足空间',
+    panel820.panelBottom <= panel820.vh &&
+      panel820.panelH <= 516 &&
+      panel820.listH > 120 &&
+      panel820.panelMax === '516px',
+    JSON.stringify(panel820),
+  )
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await wait(300)
+  await page.screenshot({ path: path.join(ROOT, 'shot-v7-3-scope-panel-tall.png') })
+  await closePanel()
 
   console.log('\n== 13. 控制台错误 ==')
   ok('无未捕获 JS 错误', errors.length === 0, errors.slice(0, 3).join(' | '))

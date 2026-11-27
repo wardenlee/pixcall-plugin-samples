@@ -8,7 +8,7 @@ exposes.
 
 - Plugin id: `filter-plugin`
 - Display name: **Pixcall Group Filter** (zh-CN: **Pixcall 分组筛选**)
-- Version: 0.3.4
+- Version: 0.3.6
 
 ## Features
 
@@ -21,7 +21,17 @@ exposes.
 - **Scope = folders multi-select (union)**: collapsible tree, per-folder
   checkboxes, a global "include sub-folders" switch, folder search, and a
   **select-all / invert** bar that acts on the current search results (or on
-  all folders when nothing is typed).
+  all folders when nothing is typed). The search results and the selection are
+  kept separate: a **replace / append** switch decides what "select all" does
+  (**replace** is the default - the selection becomes exactly the current
+  results; **append** unions them), the selection count is split into
+  **in-results / out-of-results**, and a **"only selected"** toggle lists the
+  out-of-results entries with a "not in current results" tag so they can be
+  removed individually.
+- **Scope panel layout**: the folder list is not squeezed by the panel's top
+  area - the panel grows downward with it, capped by the remaining viewport
+  space, and the list scrolls inside the panel when the content still does not
+  fit.
 - **Batch tag input**: paste many tag names at once; the picker matches the
   longest tag name first, then fuzzes the leftovers by name / prefix / pinyin,
   and applies the confirmed set as removable chips.
@@ -34,6 +44,10 @@ exposes.
   Restore / maximize / close window controls are shared with every other page.
 - **Double-click an image in the viewer** to go back to the thumbnail grid
   (images only - double-clicking a video does not leave the player).
+- **Viewer window controls**: the viewer's back arrow sits in the top-right
+  window-icon group - `back | restore | maximize | close` - instead of a
+  separate button on the left; it still returns to the grid, as do `Esc` and
+  double-click.
 - **Top metrics row**: `scope count | library total | hits | data source + time`.
 - **Row-2 controls**: a `Filter / Grid` text switch, then `Scan`, then
   `Diagnostics`; the window's restore / maximize / close icons live on row 1
@@ -86,12 +100,16 @@ npm run bench      # 24k-entry cache benchmark
 
 ## Tests
 
-- `scripts/e2e.v5.cjs` - 104 assertions: scope union, sub-folder toggle,
-  select-all / invert on search results, batch tag parsing / applying /
-  undoing, diagnostics payload, fullscreen state machine, cache write-failure
-  safety, scope persistence, compare view (multi-select badges, 2 / 3 / 4
-  layouts, candidate picker, layout rectangles unchanged, no overlapping
-  thumbnails), double-click-to-grid, row-2 button order, zero console errors.
+- `scripts/e2e.v5.cjs` - 122 assertions: scope union, sub-folder toggle,
+  select-all / invert on search results (with the replace / append switch and
+  the in-results / out-of-results split, plus the "only selected" toggle that
+  surfaces out-of-results entries), batch tag parsing / applying / undoing,
+  diagnostics payload, fullscreen state machine, cache write-failure safety,
+  scope persistence, compare view (multi-select badges, 2 / 3 / 4 layouts,
+  candidate picker, layout rectangles unchanged, no overlapping thumbnails),
+  double-click-to-grid, viewer back arrow inside the window-icon group and
+  panel geometry at both 1180x820 and 820x560, row-2 button order, zero
+  console errors.
 - `scripts/bench-24107.cjs` - 24,107 entries: cache size, reload time, v3
   legacy cache readability.
 

@@ -273,7 +273,9 @@ button {
   left: 0;
   z-index: 600;
   width: 340px;
-  max-height: 460px;
+  /* v0.3.6：不再固定 460px —— 顶部内容变多时面板整体向下扩充，把空间让给下部文件夹显示区。
+     上限 = min(绝对上限 620px, 视口剩余空间)，窗口越矮，仍保证面板不溢出视口 */
+  max-height: min(620px, calc(100vh - 44px));
   display: flex;
   flex-direction: column;
   padding: 8px;
@@ -375,10 +377,12 @@ button {
 }
 
 .folder-list {
-  flex: 1;
+  /* v0.3.6：不再固定 260px 上限 —— 顶部占多少，这里就向下扩多少（面板整体变高），
+     只有超出面板/视口时才内部滚动 */
+  flex: 1 1 auto;
   overflow: auto;
-  min-height: 60px;
-  max-height: 260px;
+  min-height: 120px;
+  max-height: none;
   border-top: 1px solid #f1f3f4;
   border-bottom: 1px solid #f1f3f4;
   padding: 4px 0;
@@ -386,13 +390,70 @@ button {
 
 .scope-bulk {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
   padding: 4px 2px 6px;
   border-top: 1px solid #f1f3f4;
 }
+.scope-bulk-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .scope-bulk .btn-ghost {
   padding: 2px 8px;
+}
+
+/* v0.3.5：全选语义开关（替换 / 追加） */
+.scope-mode {
+  display: inline-flex;
+  border: 1px solid #dadce0;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.scope-mode button {
+  border: none;
+  background: #fff;
+  color: #5f6368;
+  font-size: 11.5px;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+.scope-mode button + button {
+  border-left: 1px solid #dadce0;
+}
+.scope-mode button:hover {
+  background: #f1f3f4;
+}
+.scope-mode button.on,
+.scope-mode button.on:hover {
+  background: #1a73e8;
+  color: #fff;
+}
+.scope-only.on,
+.scope-only.on:hover {
+  background: #e9e7fd;
+  color: #4a37c9;
+}
+.scope-selcount {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+/* 已选但不在当前搜索结果里的文件夹 */
+.folder-row-wrap.is-outside .folder-row {
+  background: #fdf6ec;
+}
+.folder-out-tag {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  color: #b06000;
+  background: #fef3e2;
+  border-radius: 3px;
+  padding: 0 4px;
+  line-height: 15px;
 }
 
 .folder-row {
@@ -766,22 +827,6 @@ button {
   color: #e8eaed;
   font-size: 12px;
   flex-shrink: 0;
-}
-.viewer-back {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 28px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 6px;
-  background: transparent;
-  color: #e8eaed;
-  cursor: pointer;
-  padding: 0;
-  flex-shrink: 0;
-}
-.viewer-back:hover {
-  background: rgba(255, 255, 255, 0.12);
 }
 .viewer-title {
   font-weight: 500;

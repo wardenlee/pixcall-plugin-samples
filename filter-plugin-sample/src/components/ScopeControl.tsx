@@ -27,6 +27,7 @@ export function ScopeControl({
   onSelectAll,
   onToggleFolder,
   onSelectFolders,
+  onReplaceFolders,
   onInvertFolders,
   onToggleIncludeSub,
   onRefreshFolders,
@@ -44,8 +45,10 @@ export function ScopeControl({
   onToggle: () => void
   onSelectAll: () => void
   onToggleFolder: (id: string) => void
-  /** 批量勾选/取消（全选当前搜索结果用） */
+  /** 批量勾选/取消（全选当前搜索结果用，追加语义） */
   onSelectFolders: (ids: string[], selected: boolean) => void
+  /** 用给定 id 集合整体替换已选范围（全选当前搜索结果用，替换语义） */
+  onReplaceFolders: (ids: string[]) => void
   /** 批量反选（只作用于传入的 id 集合） */
   onInvertFolders: (ids: string[]) => void
   onToggleIncludeSub: () => void
@@ -54,6 +57,10 @@ export function ScopeControl({
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  /** 全选语义：替换（默认，把已选换成当前搜索结果）/ 追加（并入已选） —— v0.3.5 用户要求 */
+  const [bulkMode, setBulkMode] = useState<'replace' | 'append'>('replace')
+  /** 「只看已选」：列表只列已选中的文件夹（含不在当前搜索结果里的） */
+  const [onlySelected, setOnlySelected] = useState(false)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const wrapRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -74,6 +81,11 @@ export function ScopeControl({
   }, [flatAll, query])
   const allChecked = bulkIds.length > 0 && bulkIds.every((id) => selectedSet.has(id))
   const someChecked = bulkIds.some((id) => selectedSet.has(id))
+
+  /** 已选拆成「结果内 / 结果外」：解决「全选结果 3 个、已选却有 5 个」看不见来源的问题 */
+  const bulkSet = useMemo(() => new Set(bulkIds), [bulkIds])
+  const inResults = useMemo(() => selected.filter((id) => bulkSet.has(id)).length, [selected, bulkSet])
+  const outsideCount = selected.length - inResults
 
   useEffect(() => {
     const el = bulkRef.current
@@ -139,6 +151,38 @@ export function ScopeControl({
       else next.add(id)
       return next
     })
+  }
+
+  /** 「只看已选」时列表只剩已选项；已选中但不在当前结果里的项单独列在下面并打标 */
+  const rowsShown = useMemo(
+    () => (onlySelected ? rows.filter((r) => selectedSet.has(r.id)) : rows),
+    [rows, onlySelected, selectedSet],
+  )
+  const shownIdSet = useMemo(() => new Set(rowsShown.map((r) => r.id)), [rowsShown])
+  const outsideRows = useMemo(() => {
+    const out: { id: string; name: string; fileCount: number }[] = []
+    if (!onlySelected) return out
+    for (const id of selected) {
+      if (shownIdSet.has(id)) continue
+      const f = tree.byId.get(id)
+      if (f) out.push({ id: f.id, name: f.name, fileCount: f.fileCount })
+    }
+    return out
+  }, [onlySelected, selected, shownIdSet, tree])
+
+  /** 全选复选框：替换模式=换成搜索结果；追加模式=并入 */
+  const onBulkCheck = () => {
+    if (bulkMode === 'replace') {
+      if (allChecked) onSelectFolders(bulkIds, false)
+      else onReplaceFolders(bulkIds)
+    } else {
+      onSelectFolders(bulkIds, !allChecked)
+    }
+  }
+  /** 反选也跟随开关：替换=结果内反转后整体替换；追加=只在结果内加减 */
+  const onInvertClick = () => {
+    if (bulkMode === 'replace') onReplaceFolders(bulkIds.filter((id) => !selectedSet.has(id)))
+    else onInvertFolders(bulkIds)
   }
 
   const toggleTitle =
@@ -253,38 +297,85 @@ export function ScopeControl({
             onChange={(e) => setQuery(e.target.value)}
           />
 
-          {/* 批量选择：作用于「当前搜索结果」（无搜索词时=全部文件夹） */}
+          {/* 批量选择：作用于「当前搜索结果」（无搜索词时=全部文件夹）
+              v0.3.5：搜索结果与已选范围解耦 —— 默认「替换」，可切「追加」；已选拆成结果内/结果外 */}
           <div className="scope-bulk">
-            <label className="check" title="勾选/取消当前搜索结果里的全部文件夹">
-              <input
-                ref={bulkRef}
-                type="checkbox"
-                checked={allChecked}
-                onChange={() => onSelectFolders(bulkIds, !allChecked)}
+            <div className="scope-bulk-row">
+              <div className="scope-mode" role="group" aria-label="全选方式">
+                <button
+                  type="button"
+                  className={bulkMode === 'replace' ? 'on' : ''}
+                  aria-pressed={bulkMode === 'replace'}
+                  onClick={() => setBulkMode('replace')}
+                  title="全选 = 用当前搜索结果替换已选范围（默认）"
+                >
+                  替换
+                </button>
+                <button
+                  type="button"
+                  className={bulkMode === 'append' ? 'on' : ''}
+                  aria-pressed={bulkMode === 'append'}
+                  onClick={() => setBulkMode('append')}
+                  title="全选 = 把当前搜索结果加入已选范围（保留结果外的已选）"
+                >
+                  追加
+                </button>
+              </div>
+              <label
+                className="check"
+                title={
+                  bulkMode === 'replace'
+                    ? '勾选 = 把已选范围换成当前搜索结果；取消 = 只去掉结果内的勾选'
+                    : '勾选/取消当前搜索结果里的全部文件夹（不动结果外的已选）'
+                }
+              >
+                <input
+                  ref={bulkRef}
+                  type="checkbox"
+                  checked={allChecked}
+                  onChange={onBulkCheck}
+                  disabled={bulkIds.length === 0}
+                />
+                {searching ? `全选结果（${bulkIds.length}）` : `全选全部（${bulkIds.length}）`}
+              </label>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={onInvertClick}
                 disabled={bulkIds.length === 0}
-              />
-              {searching ? `全选结果（${bulkIds.length}）` : `全选全部（${bulkIds.length}）`}
-            </label>
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => onInvertFolders(bulkIds)}
-              disabled={bulkIds.length === 0}
-              title="把当前搜索结果里已勾的取消、未勾的勾上"
-            >
-              反选
-            </button>
-            <span className="hint">已选 {selected.length} 个</span>
+                title={
+                  bulkMode === 'replace'
+                    ? '把结果里已勾的取消、未勾的勾上，并丢弃结果外的已选'
+                    : '把当前搜索结果里已勾的取消、未勾的勾上（结果外不动）'
+                }
+              >
+                反选
+              </button>
+            </div>
+            <div className="scope-bulk-row">
+              <span className="hint scope-selcount" title="已选文件夹数 = 当前筛选范围">
+                {searching ? `已选 ${selected.length}（结果内 ${inResults} / 结果外 ${outsideCount}）` : `已选 ${selected.length} 个`}
+              </span>
+              <button
+                type="button"
+                className={`btn-ghost scope-only${onlySelected ? ' on' : ''}`}
+                aria-pressed={onlySelected}
+                onClick={() => setOnlySelected((v) => !v)}
+                title="只列出已选中的文件夹（含不在当前搜索结果里的）"
+              >
+                只看已选
+              </button>
+            </div>
           </div>
 
           <div className="folder-list">
             {!foldersLoaded && <div className="hint" style={{ padding: '10px 8px' }}>正在读取文件夹列表…</div>}
-            {foldersLoaded && rows.length === 0 && (
+            {foldersLoaded && rowsShown.length === 0 && outsideRows.length === 0 && (
               <div className="hint" style={{ padding: '10px 8px' }}>
-                {searching ? '没有匹配的文件夹' : '宿主没有返回文件夹'}
+                {onlySelected ? '还没有已选的文件夹' : searching ? '没有匹配的文件夹' : '宿主没有返回文件夹'}
               </div>
             )}
-            {rows.map((r) => {
+            {rowsShown.map((r) => {
               const on = selectedSet.has(r.id)
               const isOpen = expanded.has(r.id) || searching
               return (
@@ -311,6 +402,19 @@ export function ScopeControl({
                 </div>
               )
             })}
+            {/* 已选中、但不在当前搜索结果里 → 单独列出并打标，便于发现和逐个取消 */}
+            {outsideRows.map((r) => (
+              <div key={`out-${r.id}`} className="folder-row-wrap on is-outside">
+                <span className="folder-carets is-empty" />
+                <label className="folder-row" title={folderPath(tree, r.id)}>
+                  <input type="checkbox" checked onChange={() => onToggleFolder(r.id)} />
+                  <IconFolder size={12} />
+                  <span className="folder-name">{r.name}</span>
+                  <span className="folder-out-tag">不在当前结果</span>
+                  <span className="folder-count">{r.fileCount.toLocaleString()}</span>
+                </label>
+              </div>
+            ))}
           </div>
 
           <div className="scope-foot">

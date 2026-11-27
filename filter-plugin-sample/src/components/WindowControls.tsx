@@ -1,11 +1,13 @@
 /*
- * 三个窗口图标：还原 / 放大（满屏）/ 关闭
+ * 窗口图标组：返回（可选）/ 还原 / 放大（满屏）/ 关闭
  *
  * 2026-10-23：状态扩展为 normal / fullscreen / resized（窗口被 resizeTo 放大时也算「已放大」）。
  * 三处（筛选 / 网格 / 单图）共用同一份实现。
+ * 2026-11-02（v0.3.5）：单图页的「返回网格」从左上角并入本组，作为第 1 个图标
+ *   （传 onBack 才有，对比层不传 → 仍只有三个窗口图标）。
  */
 
-import { IconWinClose, IconWinMax, IconWinRestore } from './Icons'
+import { IconArrowLeft, IconWinClose, IconWinMax, IconWinRestore } from './Icons'
 import type { WindowStage } from '../hooks/useWindowStage'
 
 export function WindowControls({
@@ -14,6 +16,8 @@ export function WindowControls({
   onRestore,
   onMaximize,
   onClose,
+  onBack,
+  backTitle = '返回',
   theme = 'light',
 }: {
   stage: WindowStage
@@ -21,6 +25,9 @@ export function WindowControls({
   onRestore: () => void
   onMaximize: () => void
   onClose: () => void
+  /** 有值时在「还原」左侧多一个返回图标 */
+  onBack?: () => void
+  backTitle?: string
   theme?: 'light' | 'dark'
 }) {
   const expanded = stage !== 'normal'
@@ -31,6 +38,11 @@ export function WindowControls({
 
   return (
     <div className="win-group">
+      {onBack && (
+        <button type="button" className={`${cls(true)} win-back`} onClick={onBack} title={backTitle} aria-label="返回">
+          <IconArrowLeft size={13} />
+        </button>
+      )}
       <button
         type="button"
         className={cls(canRestore)}

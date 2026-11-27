@@ -11,7 +11,6 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isAudio, isVideo, masterUrl, placeholderLabel, thumbUrl, type MediaEntry } from '../lib/media'
-import { IconArrowLeft } from './Icons'
 import { WindowControls } from './WindowControls'
 import type { WindowStage } from '../hooks/useWindowStage'
 
@@ -206,10 +205,8 @@ export function ImageViewer({
   return (
     <div className="viewer" ref={boxRef} tabIndex={-1}>
       <div className="viewer-bar">
-        <button type="button" className="viewer-back" onClick={onClose} title="返回网格（Esc）" aria-label="返回网格">
-          <IconArrowLeft />
-        </button>
-        {/* 对比：放到左侧（返回箭头之后、标题之前），与缩略图页工具栏的「对比」同侧 */}
+        {/* v0.3.5：返回不再放左上角，改到右上角窗口图标组的最左侧（返回｜还原｜放大｜关闭） */}
+        {/* 对比：留在左侧（与缩略图页工具栏的「对比」同侧），长文件名不会把它挤走 */}
         <button type="button" className="btn viewer-compare" onClick={() => onCompare(cur.id)} title="选 2-4 张图对比（当前图已预选）">
           对比
         </button>
@@ -231,6 +228,8 @@ export function ImageViewer({
           onRestore={onRestore}
           onMaximize={onMaximize}
           onClose={onCloseWindow}
+          onBack={onClose}
+          backTitle="返回网格（Esc）"
           theme="dark"
         />
       </div>
