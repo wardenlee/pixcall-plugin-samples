@@ -374,13 +374,14 @@ export function ScopeControl({
     if (searching) return [] as { id: string; name: string; depth: number; fileCount: number; hasChildren: boolean }[]
     const out: { id: string; name: string; depth: number; fileCount: number; hasChildren: boolean }[] = []
     for (const id of pinnedFolders) {
+      if (id === rootFolderId) continue /* v0.7.50：库根固定在最上，不进置顶块（避免重复一行） */
       const f = tree.byId.get(id)
       if (!f) continue
       if (scopeOnlyHit && (hitByFolder.get(id) ?? 0) <= 0) continue
       out.push({ id: f.id, name: f.name, depth: 0, fileCount: f.fileCount, hasChildren: (tree.children.get(id) ?? []).length > 0 })
     }
     return out
-  }, [searching, pinnedFolders, tree, scopeOnlyHit, hitByFolder])
+  }, [searching, pinnedFolders, tree, scopeOnlyHit, hitByFolder, rootFolderId])
 
   /** v0.7.49：用户点展开/收起时提交并记进设置（打开面板自动补的展开不写盘） */
   const commitExpanded = (next: Set<string>) => {
@@ -453,13 +454,16 @@ export function ScopeControl({
     const isExclRow = isExclude && excludeSet.has(r.id)
     const isOpen = expanded.has(r.id) || searching
     const hitN = hitByFolder.get(r.id) ?? 0
+    /* v0.7.50：库根目录行固定在文件夹列表顶部（sticky，不随列表滚动滑走），且不再有星标（根已在最上，无需置顶） */
+    const isRootRow = !pinnedRow && rootFolderId !== null && r.depth === 0 && r.id === rootFolderId
     return (
       <div
         key={pinnedRow ? `pin-${r.id}` : r.id}
-        className={`folder-row-wrap${on ? ' on' : ''}${partial ? ' is-partial' : ''}${isExclRow ? ' is-excl' : ''}${pinnedRow ? ' is-pinned-row' : ''}`}
+        className={`folder-row-wrap${on ? ' on' : ''}${partial ? ' is-partial' : ''}${isExclRow ? ' is-excl' : ''}${pinnedRow ? ' is-pinned-row' : ''}${isRootRow ? ' is-root-fixed' : ''}`}
         data-partial={partial ? '1' : undefined}
         data-excluded={isExclRow ? '1' : undefined}
         data-pinned-row={pinnedRow ? '1' : undefined}
+        data-root-row={isRootRow ? '1' : undefined}
         style={{ paddingLeft: pinnedRow ? 0 : r.depth * 14 }}
       >
         {pinnedRow ? (
@@ -515,7 +519,7 @@ export function ScopeControl({
             <span className="folder-count">{r.fileCount.toLocaleString()}</span>
           </span>
         </label>
-        {renderPinBtn(r.id)}
+        {!isRootRow && renderPinBtn(r.id)}
       </div>
     )
   }
@@ -524,6 +528,15 @@ export function ScopeControl({
   const rowsShown = useMemo(
     () => (onlySelected ? rows.filter((r) => selectedSet.has(r.id)) : rows),
     [rows, onlySelected, selectedSet],
+  )
+  /* v0.7.50：库根行从普通树行里抽出来，固定在 .folder-list 最上方（列表滚动时它不动）；其余行照旧顺序 */
+  const rootRowShown = useMemo(
+    () => (rootFolderId === null ? null : (rowsShown.find((r) => r.id === rootFolderId && r.depth === 0) ?? null)),
+    [rowsShown, rootFolderId],
+  )
+  const treeRowsShown = useMemo(
+    () => (rootRowShown ? rowsShown.filter((r) => r !== rootRowShown) : rowsShown),
+    [rowsShown, rootRowShown],
   )
   const shownIdSet = useMemo(() => new Set(rowsShown.map((r) => r.id)), [rowsShown])
   const outsideRows = useMemo(() => {
@@ -807,6 +820,8 @@ export function ScopeControl({
 
           <div className="folder-list">
             {!foldersLoaded && <div className="hint" style={{ padding: '10px 8px' }}>正在读取文件夹列表…</div>}
+            {/* v0.7.50：库根目录行固定在最上方（sticky），不随文件夹列表滚动 */}
+            {foldersLoaded && rootRowShown && renderFolderRow(rootRowShown, false)}
             {foldersLoaded && pinnedRows.length > 0 && (
               <div className="folder-pins" data-pins="1">
                 {pinnedRows.map((r) => renderFolderRow(r, true))}
@@ -826,7 +841,7 @@ export function ScopeControl({
                       : '宿主没有返回文件夹'}
               </div>
             )}
-            {rowsShown.map((r) => renderFolderRow(r, false))}
+            {treeRowsShown.map((r) => renderFolderRow(r, false))}
             {/* 已选中、但不在当前搜索结果里 → 单独列出并打标，便于发现和逐个取消 */}
             {outsideRows.map((r) => (
               <div key={`out-${r.id}`} className="folder-row-wrap on is-outside">

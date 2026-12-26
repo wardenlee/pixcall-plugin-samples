@@ -3782,3 +3782,25 @@ button {
 .scope-hit-only input {
   margin: 0;
 }
+
+/* ═══════ v0.7.50：库根目录行固定（三条横线所在行不随文件夹列表滚动） ═══════ */
+.folder-row-wrap.is-root-fixed {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  /* 不透明底：滚动时挡住从下面经过的行 */
+  background: #fff;
+  box-shadow: 0 1px 0 #eceff1;
+}
+.folder-row-wrap.is-root-fixed.on {
+  background: #e9e7fd;
+}
+.folder-row-wrap.is-root-fixed .folder-row {
+  background: #fff;
+}
+.folder-row-wrap.is-root-fixed .folder-row:hover:not(:disabled) {
+  background: #f5f4fe;
+}
+.folder-row-wrap.is-root-fixed.on .folder-row {
+  background: #e9e7fd;
+}

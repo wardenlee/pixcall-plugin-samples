@@ -7749,6 +7749,135 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   )
   if ((await page.locator('.scope-panel').count()) > 0) await closePanel()
 
+  console.log('\n== 57. 库根目录行固定（不随文件夹列表滚动；v0.7.50） ==')
+  /* 用 __f44_folders 换一套「1 个库根 + 40 个一级子夹」（条目数据不变），列表足够长可以滚动 */
+  const longFolders57 = [
+    { id: '1', name: '01-参考库', parentId: '0', fileCount: 500, inTrash: false },
+    ...Array.from({ length: 40 }, (_, i) => ({
+      id: 't' + String(i + 1).padStart(2, '0'),
+      name: '10-测试夹' + String(i + 1).padStart(2, '0'),
+      parentId: '1',
+      fileCount: 20,
+      inTrash: false,
+    })),
+  ]
+  await page.evaluate((fs) => {
+    localStorage.setItem('__f44_folders', JSON.stringify(fs))
+    for (const k of ['saved-filter', 'saved-scope', 'picklists', 'picklist', 'recent-tags', 'settings', 'last-error']) {
+      localStorage.removeItem('__pc_store__:' + k)
+    }
+  }, longFolders57)
+  await goto44()
+  if ((await page.locator('.scope-panel').count()) === 0) {
+    await page.locator('.scope-caret').click()
+    await page.waitForSelector('.scope-panel')
+  }
+  await wait(350)
+
+  const rootMeta57 = await page.evaluate(() => {
+    const list = document.querySelector('.folder-list')
+    const root = document.querySelector('.folder-list > .folder-row-wrap[data-root-row="1"]')
+    if (!list || !root) return null
+    const cs = getComputedStyle(root)
+    const name = (root.querySelector('.folder-name')?.textContent || '').trim()
+    return {
+      first: list.firstElementChild === root,
+      cls: root.className,
+      pos: cs.position,
+      top: cs.top,
+      name,
+      rootReset: root.querySelector('.folder-carets[data-root-reset="1"]') !== null,
+      pins: root.querySelectorAll('.folder-pin').length,
+    }
+  })
+  ok(
+    '57a 库根行固定在最上方：.folder-list 第一个子元素、is-root-fixed、sticky top=0、三横线还在、根行没有星标',
+    !!rootMeta57 &&
+      rootMeta57.first &&
+      /\bis-root-fixed\b/.test(rootMeta57.cls) &&
+      rootMeta57.pos === 'sticky' &&
+      rootMeta57.top === '0px' &&
+      rootMeta57.name === '01-参考库' &&
+      rootMeta57.rootReset &&
+      rootMeta57.pins === 0,
+    JSON.stringify(rootMeta57),
+  )
+
+  const scroll57 = await page.evaluate(async () => {
+    const list = document.querySelector('.folder-list')
+    const root = document.querySelector('.folder-list > .folder-row-wrap[data-root-row="1"]')
+    const pick = () =>
+      [...document.querySelectorAll('.folder-list > .folder-row-wrap')].find(
+        (w) => (w.querySelector('.folder-name')?.textContent || '').trim() === '10-测试夹35',
+      )
+    const r0 = root.getBoundingClientRect()
+    const c0 = pick().getBoundingClientRect()
+    const before = { lt: list.getBoundingClientRect().top, rt: r0.top, ct: c0.top, sh: list.scrollHeight, ch: list.clientHeight }
+    list.scrollTop = 220
+    await new Promise((res) => setTimeout(res, 220))
+    const r1 = root.getBoundingClientRect()
+    const c1 = pick().getBoundingClientRect()
+    const hit = document.elementFromPoint(r1.left + r1.width / 2, r1.top + r1.height / 2)
+    return {
+      before,
+      after: { lt: list.getBoundingClientRect().top, rt: r1.top, ct: c1.top, st: list.scrollTop },
+      hitInsideRoot: !!(hit && root.contains(hit)),
+      hitText: hit ? hit.tagName + '.' + String(hit.className || '') : '',
+    }
+  })
+  ok(
+    '57b 列表滚动 220px：库根行仍贴在列表顶部（不动），下面的行滚到它下面去，滚到的位置点下去仍是根行（没被穿透）',
+    scroll57.before.sh > scroll57.before.ch + 50 &&
+      scroll57.after.st > 100 &&
+      Math.abs(scroll57.after.rt - scroll57.before.rt) <= 8 &&
+      Math.abs(scroll57.after.rt - scroll57.after.lt) <= 6 &&
+      scroll57.before.ct - scroll57.after.ct > 150 &&
+      scroll57.hitInsideRoot,
+    JSON.stringify(scroll57),
+  )
+
+  /* 置顶块：现在排在库根下面（根固定在最上），且置顶块本身不是 sticky */
+  await page.evaluate(() => {
+    document.querySelector('.folder-list').scrollTop = 0
+  })
+  await wait(150)
+  const pinRow57 = page
+    .locator('.folder-list > .folder-row-wrap:not([data-pinned-row="1"])', {
+      has: page.locator('.folder-row', { hasText: '10-测试夹03' }),
+    })
+    .first()
+  await pinRow57.locator('.folder-pin').click()
+  await wait(350)
+  const pinInfo57 = await page.evaluate(() => {
+    const list = document.querySelector('.folder-list')
+    const root = document.querySelector('.folder-list > .folder-row-wrap[data-root-row="1"]')
+    const pins = document.querySelector('.folder-pins')
+    if (!list || !root || !pins) return null
+    const rr = root.getBoundingClientRect()
+    const lr = list.getBoundingClientRect()
+    return {
+      pinsCount: pins.querySelectorAll('.folder-row-wrap[data-pinned-row="1"]').length,
+      rootStillFirst: list.firstElementChild === root,
+      rootBeforePins: Boolean(root.compareDocumentPosition(pins) & Node.DOCUMENT_POSITION_FOLLOWING),
+      pinsPos: getComputedStyle(pins).position,
+      rootTopGap: Math.round(rr.top - lr.top),
+    }
+  })
+  ok(
+    '57c 置顶块排在固定库根的下方（根仍是列表第一个子元素、先在文档顺序里），置顶块自身不固定（随列表滚动）',
+    !!pinInfo57 &&
+      pinInfo57.pinsCount === 1 &&
+      pinInfo57.rootStillFirst &&
+      pinInfo57.rootBeforePins &&
+      pinInfo57.pinsPos !== 'sticky' &&
+      pinInfo57.pinsPos !== 'fixed' &&
+      pinInfo57.rootTopGap <= 6,
+    JSON.stringify(pinInfo57),
+  )
+  await page.evaluate(() => localStorage.removeItem('__f44_folders'))
+  if ((await page.locator('.scope-panel').count()) > 0) await closePanel()
+  await wait(200)
+
   /* 收尾 */
   await page.evaluate(() => {
     for (const k of ['saved-filter', 'saved-scope', 'picklists', 'picklist', 'recent-tags', 'folder-impressions', 'settings', 'last-error']) {
