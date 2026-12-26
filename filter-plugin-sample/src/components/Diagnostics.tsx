@@ -95,7 +95,7 @@ export function Diagnostics({
   }, [runProbe, readWindow])
 
   const text = [
-    '【Pixcall 分组筛选 · 诊断】',
+    '【Pixcall 增强筛选 · 诊断】',
     `库路径：${libPath || '(空)'}`,
     `图片服务：${fileServer || '(空)'}`,
     `调用上下文：${invocation ? JSON.stringify(invocation) : '(无)'}`,

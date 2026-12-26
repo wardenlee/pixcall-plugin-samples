@@ -10,8 +10,9 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { IconChevronDown, IconFolder, IconLibrary } from './Icons'
-import { ancestorsOf, flattenFolders, folderPath, scopeNames, type FolderTree } from '../lib/folders'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import { IconChevronDown, IconFolder, IconLibrary, IconMenu } from './Icons'
+import { ancestorsOf, flattenFolders, folderPath, nextFolderSort, scopeFolderIds, scopeNames, topLevelIds, type FolderSort, type FolderSortKey, type FolderTree } from '../lib/folders'
 import type { Scope } from '../lib/media'
 
 export function ScopeControl({
@@ -20,7 +21,6 @@ export function ScopeControl({
   foldersLoaded,
   hostFolder,
   scopeCount,
-  totalCount,
   recentFolders,
   hasFullData,
   onToggle,
@@ -29,9 +29,21 @@ export function ScopeControl({
   onSelectFolders,
   onReplaceFolders,
   onInvertFolders,
-  onToggleIncludeSub,
+  onSetExclude,
   onRefreshFolders,
   onClearRecent,
+  pinned = false,
+  pinWidth = 360,
+  onPinWidth,
+  folderSort,
+  onChangeFolderSort,
+  hitByFolder,
+  scopeOnlyHit,
+  onChangeScopeOnlyHit,
+  pinnedFolders,
+  onTogglePinnedFolder,
+  expandedFolders,
+  onSaveExpandedFolders,
 }: {
   scope: Scope
   tree: FolderTree
@@ -39,7 +51,6 @@ export function ScopeControl({
   /** 打开插件时宿主给的文件夹（从左侧文件夹右键唤起时） */
   hostFolder: { id: string; name: string } | null
   scopeCount: number
-  totalCount: number
   recentFolders: string[]
   hasFullData: boolean
   onToggle: () => void
@@ -51,9 +62,30 @@ export function ScopeControl({
   onReplaceFolders: (ids: string[]) => void
   /** 批量反选（只作用于传入的 id 集合） */
   onInvertFolders: (ids: string[]) => void
-  onToggleIncludeSub: () => void
+  /** v0.7.48：排除模式（全库 − ids）—— 反选的结果；传空数组 = 回到普通全库 */
+  onSetExclude: (ids: string[]) => void
   onRefreshFolders: () => void
   onClearRecent: () => void
+  /** v0.7.27：当前视图是否「常驻左侧」—— 由 App 按 settings 的 scopePin × scopePinViews[view] 算出 */
+  pinned?: boolean
+  /** v0.7.27：常驻宽度（px） */
+  pinWidth?: number
+  /** v0.7.27：拖完右边缘松手时提交新宽度（App 负责写进 settings） */
+  onPinWidth?: (w: number) => void
+  /** v0.7.35：文件夹排序（默认主程序顺序；点当前这枚切升/降） */
+  folderSort: FolderSort
+  onChangeFolderSort: (s: FolderSort) => void
+  /** v0.7.49：每个文件夹「当前筛选命中数（含子树）」（位图结果派生） */
+  hitByFolder: Map<string, number>
+  /** v0.7.49：「只看有命中」开关（默认关、记住） */
+  scopeOnlyHit: boolean
+  onChangeScopeOnlyHit: (on: boolean) => void
+  /** v0.7.49：置顶/收藏的文件夹 id（列表最上方单独一块；原位置保留） */
+  pinnedFolders: string[]
+  onTogglePinnedFolder: (id: string) => void
+  /** v0.7.49：上次手动展开过的文件夹 id（跨重启记住） */
+  expandedFolders: string[]
+  onSaveExpandedFolders: (ids: string[]) => void
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -61,19 +93,136 @@ export function ScopeControl({
   const [bulkMode, setBulkMode] = useState<'replace' | 'append'>('replace')
   /** 「只看已选」：列表只列已选中的文件夹（含不在当前搜索结果里的） */
   const [onlySelected, setOnlySelected] = useState(false)
-  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  /* v0.7.49：展开状态初始 = 设置里记住的（上次手动点开过的）；打开面板时仍会补顶层 + 已选祖先 */
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(expandedFolders))
+  const savedExpandedRef = useRef(expandedFolders)
+  useEffect(() => {
+    if (savedExpandedRef.current === expandedFolders) return
+    savedExpandedRef.current = expandedFolders
+    if (expandedFolders.length === 0) return
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      let added = false
+      for (const id of expandedFolders) {
+        if (!next.has(id)) {
+          next.add(id)
+          added = true
+        }
+      }
+      return added ? next : prev
+    })
+  }, [expandedFolders])
   const wrapRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const bulkRef = useRef<HTMLInputElement>(null)
 
+  /* ══ v0.7.27：常驻左侧 ══
+     「常驻」和「下拉」是**同一个组件、同一份状态**，只换外形 ——
+     刻意不渲染两个实例：否则 expanded（哪个夹展开了）会各记一份，两边看着不一样。 */
+  const showPanel = open || pinned
+
+  /* 拖宽：和右侧「文件信息」面板同一套做法 ——
+     拖动过程中只改本地 dragW（纯渲染），**松手才 onPinWidth 上去**。
+     原因：宽度最终落在 settings，而 settings 由一个 effect 全量写 storage，
+     每 move 一次都提升到 App 会写几十次盘。 */
+  const [dragW, setDragW] = useState<number | null>(null)
+  const dragRef = useRef<{ x: number; w: number } | null>(null)
+  const lastW = useRef(0)
+  const PIN_MIN = 280
+  const PIN_MAX = 640
+
+  const onGripDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    e.stopPropagation()
+    lastW.current = 0
+    dragRef.current = { x: e.clientX, w: dragW ?? pinWidth }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const onGripMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const st = dragRef.current
+    if (!st) return
+    // 面板在左边：鼠标往右拖 = 变宽
+    const w = Math.max(PIN_MIN, Math.min(PIN_MAX, Math.round(st.w + (e.clientX - st.x))))
+    lastW.current = w
+    setDragW(w)
+  }
+  const onGripUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return
+    dragRef.current = null
+    if (lastW.current && onPinWidth) onPinWidth(lastW.current)
+    setDragW(null)
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    } catch {
+      /* 指针已经不在这个元素上了，忽略 */
+    }
+  }
+
+  const flatAll = useMemo(() => flattenFolders(tree), [tree])
   const selected = useMemo(() => (scope.kind === 'folders' ? scope.ids : []), [scope])
-  const selectedSet = useMemo(() => new Set(selected), [selected])
-  const label = scope.kind === 'all' ? '全库' : scopeNames(tree, selected)
+  /**
+   * v0.7.48（用户选 B）：「排除模式」= 全库 减去 若干最外层文件夹（含子树，看设置的含子文件夹）。
+   * 由「反选」产生：{ kind:'all', exclude:[...], includeSub }
+   */
+  const excludeRaw = useMemo(() => (scope.kind === 'all' && scope.exclude ? scope.exclude : []), [scope])
+  const isExclude = excludeRaw.length > 0
+  const excludeInc = scope.kind === 'all' ? scope.includeSub !== false : true
+  const excludeRawSet = useMemo(() => new Set(excludeRaw), [excludeRaw])
+  /** 被排除覆盖的全部文件夹 id（排除夹自身 + 子树） */
+  const excludeSet = useMemo(() => {
+    if (!isExclude) return new Set<string>()
+    const s = new Set<string>()
+    for (const id of excludeRaw) for (const x of scopeFolderIds(tree, id, excludeInc)) s.add(x)
+    return s
+  }, [isExclude, excludeRaw, tree, excludeInc])
+  /** 自己没被排除、但子树里有被排除的 → 显示半选（部分在范围里） */
+  const excludeAncestors = useMemo(() => {
+    const s = new Set<string>()
+    if (!isExclude) return s
+    for (const id of excludeRaw) for (const a of ancestorsOf(tree, id)) if (!excludeSet.has(a)) s.add(a)
+    return s
+  }, [isExclude, excludeRaw, excludeSet, tree])
+  const excludeTop = useMemo(() => topLevelIds(tree, excludeRaw), [tree, excludeRaw])
+  const selectedSet = useMemo(() => {
+    if (scope.kind === 'folders') return new Set(selected)
+    if (isExclude) {
+      const s = new Set<string>()
+      for (const f of flatAll) if (!excludeSet.has(f.folder.id)) s.add(f.folder.id)
+      return s
+    }
+    return new Set<string>()
+  }, [scope, selected, isExclude, flatAll, excludeSet])
+  /**
+   * v0.7.44（用户确认：1 甲 / 2 系统横杠 / 3 甲）：
+   * 「半选（部分勾选）」= 自己没勾、但下面子孙里有已勾的文件夹（把每个已选夹的整条祖先链标出来）。
+   * 自己已勾着的一律按「实勾」显示（甲口径：父夹自己勾着＝已勾，不显示半选）。
+   */
+  const partialSet = useMemo(() => {
+    const s = new Set<string>()
+    for (const id of selected) for (const a of ancestorsOf(tree, id)) s.add(a)
+    for (const id of selected) s.delete(id)
+    return s
+  }, [tree, selected])
+  /* v0.7.29：`selected` 里可能同时有父夹和被带上的子夹（真值需要），
+     但「已选 N 个」「是否只选了一个」「结果内/结果外」都要按**最外层**数 ——
+     否则勾一个父夹会显示成「已选 2 个」（2026-12-14）。 */
+  const selectedTop = useMemo(() => topLevelIds(tree, selected), [tree, selected])
+  const label =
+    scope.kind === 'folders'
+      ? scopeNames(tree, selected)
+      : isExclude
+        ? `全库 − ${scopeNames(tree, excludeRaw)}`
+        : '全库'
   const path =
-    scope.kind === 'all' ? '整库' : selected.length === 1 ? folderPath(tree, selected[0]) || label : `${label}（并集）`
+    scope.kind === 'folders'
+      ? selectedTop.length === 1
+        ? folderPath(tree, selectedTop[0]) || label
+        : `${label}（并集）`
+      : isExclude
+        ? `整库 − 排除 ${scopeNames(tree, excludeRaw)}`
+        : '整库'
 
   /** 当前「全选/反选」的作用集合：有搜索词 = 命中的文件夹；无搜索词 = 全部文件夹 */
-  const flatAll = useMemo(() => flattenFolders(tree), [tree])
   const bulkIds = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return flatAll.map((x) => x.folder.id)
@@ -84,32 +233,96 @@ export function ScopeControl({
 
   /** 已选拆成「结果内 / 结果外」：解决「全选结果 3 个、已选却有 5 个」看不见来源的问题 */
   const bulkSet = useMemo(() => new Set(bulkIds), [bulkIds])
-  const inResults = useMemo(() => selected.filter((id) => bulkSet.has(id)).length, [selected, bulkSet])
-  const outsideCount = selected.length - inResults
+  const inResults = useMemo(() => selectedTop.filter((id) => bulkSet.has(id)).length, [selectedTop, bulkSet])
+  const outsideCount = selectedTop.length - inResults
+  /** 「已选 1 个」而树里有 3 个框亮着 —— 差的就是被父夹带上的子夹，写出来才不会看着矛盾 */
+  const carriedSub = selected.length - selectedTop.length
+  /** 排除模式：被连带排除的子夹数（excludeSet 去掉最外层被排除的那些） */
+  const carriedEx = excludeSet.size - excludeTop.length
+  /** 行勾选态：排除模式下「在范围内=勾、被排除=未勾、有子孙被排除=半选」 */
+  const rowState = (id: string): { on: boolean; partial: boolean } => {
+    if (isExclude) {
+      if (excludeSet.has(id)) return { on: false, partial: false }
+      if (excludeAncestors.has(id)) return { on: false, partial: true }
+      return { on: true, partial: false }
+    }
+    const on = selectedSet.has(id)
+    return { on, partial: !on && partialSet.has(id) }
+  }
+  /** 行点击：普通模式走 onToggleFolder；排除模式就地改排除清单 */
+  const clickRow = (id: string) => {
+    if (!isExclude) {
+      onToggleFolder(id)
+      return
+    }
+    const exSet = new Set(excludeRaw)
+    const sub = (fid: string) => scopeFolderIds(tree, fid, excludeInc)
+    const st = rowState(id)
+    if (st.partial) {
+      /* 半选（有子孙被排除）→ 点击 = 全部包含：移除落在它子树里的排除项 */
+      const inside = scopeFolderIds(tree, id, true)
+      for (const e of [...exSet]) if (e === id || inside.has(e)) exSet.delete(e)
+    } else if (!st.on) {
+      /* 已排除：直接排除的 → 取消；被祖先排除的 → 取消那层祖先（整组恢复，子树排除表达不了"只留一个子夹"） */
+      if (exSet.has(id)) exSet.delete(id)
+      else {
+        for (const e of excludeRaw) {
+          if (sub(e).has(id)) {
+            exSet.delete(e)
+            break
+          }
+        }
+      }
+    } else {
+      /* 当前在范围里 → 排除它（吞掉它下面已有的排除项，保持只存最外层） */
+      const inside = sub(id)
+      for (const e of [...exSet]) if (e !== id && inside.has(e)) exSet.delete(e)
+      exSet.add(id)
+    }
+    onSetExclude([...exSet])
+  }
 
   useEffect(() => {
     const el = bulkRef.current
     if (el) el.indeterminate = !allChecked && someChecked
   }, [allChecked, someChecked])
 
-  // 打开面板：展开顶层 + 已选项的祖先
+  /* v0.7.25：把「已选」抄进 ref。
+     下面那个"打开面板就展开"的 effect 原来把 `selected` 写进了依赖数组 ——
+     结果你每勾一个夹，它就重跑一次、把刚勾的夹自己塞进展开集合 → **一勾选，子目录就自动摊开**。 */
+  const selectedRef = useRef(selected)
   useEffect(() => {
-    if (!open) return
+    selectedRef.current = selected
+  }, [selected])
+
+  // 打开面板：展开顶层 + 已选项的祖先
+  //
+  // ★ v0.7.25 修正：依赖从 `selected` 改成读 ref —— **只有"打开面板"（和文件夹列表刷新）时才做这一次**。
+  //   勾选 / 取消勾选 / 全选 / 反选 / 只看已选 都不再改变展开状态；
+  //   子目录从此只由左侧三角控制（用户要求："勾选某个目录时不要自动展开子目录，除非点击左侧三角图标"）。
+  //   顺带修掉一个连带毛病：以前手动收起某个顶层夹后，只要再勾任何一个夹，它会被重新顶开。
+  useEffect(() => {
+    if (!showPanel) return
+    const sel = selectedRef.current
     setExpanded((prev) => {
       const next = new Set(prev)
       for (const f of tree.children.get('') ?? []) next.add(f.id)
-      for (const id of selected) {
+      for (const id of sel) {
         next.add(id)
         for (const a of ancestorsOf(tree, id)) next.add(a)
       }
       return next
     })
+    // v0.7.27：常驻时**不自动聚焦搜索框** —— 否则一进看图焦点就落在输入框里，
+    // 方向键/空格这些查看器快捷键全被吃掉，还容易误打成搜索词。
+    if (pinned) return
     const t = window.setTimeout(() => searchRef.current?.focus(), 30)
     return () => window.clearTimeout(t)
-  }, [open, tree, selected])
+  }, [showPanel, pinned, tree])
 
   useEffect(() => {
-    if (!open) return
+    // v0.7.27：常驻时不装"点外面就关 / Esc 就关" —— 常驻就是不该被关掉
+    if (!showPanel || pinned) return
     const onDown = (e: MouseEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false)
     }
@@ -122,7 +335,14 @@ export function ScopeControl({
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [open])
+  }, [showPanel, pinned])
+
+  /* v0.7.42（用户确认：甲单根 / 固定重置 / 搜索时三横线仍显示）：
+     库根目录 = 树里**唯一的顶层文件夹**（宿主只返回一个根层夹时）；
+     它左侧的三角换成三条横线，点一下固定「只看一级」：展开根 + 收拢所有更深子目录，再点也不收起根。
+     多个顶层文件夹时没有唯一库根，全部仍用原来的三角。 */
+  const topLevelFolders = tree.children.get('') ?? []
+  const rootFolderId = topLevelFolders.length === 1 ? topLevelFolders[0].id : null
 
   const searching = query.trim().length > 0
   const rows = useMemo(() => {
@@ -131,9 +351,14 @@ export function ScopeControl({
     const walk = (parentId: string, depth: number, guard: number) => {
       if (guard > 64) return
       for (const f of tree.children.get(parentId) ?? []) {
+        /* v0.7.49：「只看有命中」时，命中数为 0 的夹整枝跳过（子树命中是累加值 → 子孙必然也是 0） */
+        if (scopeOnlyHit && (hitByFolder.get(f.id) ?? 0) <= 0) continue
         const kids = tree.children.get(f.id) ?? []
         const hit = !q || f.name.toLowerCase().includes(q)
-        if (!searching || hit) {
+        /* 搜索时库根行始终保留（即使用户搜的词不在根名里）—— 三横线按钮仍显示、可点，
+           但点击只清后台展开状态；搜索结果的显示本来就不受 expanded 控制，不会被打乱 */
+        const keepRoot = searching && rootFolderId !== null && depth === 0 && f.id === rootFolderId
+        if (!searching || hit || keepRoot) {
           out.push({ id: f.id, name: f.name, depth, fileCount: f.fileCount, hasChildren: kids.length > 0 })
         }
         // 搜索时也展开命中项的祖先；普通模式按展开状态
@@ -142,15 +367,157 @@ export function ScopeControl({
     }
     walk('', 0, 0)
     return out.slice(0, 600)
-  }, [tree, expanded, query, searching])
+  }, [tree, expanded, query, searching, rootFolderId, scopeOnlyHit, hitByFolder])
 
+  /* v0.7.49：置顶/收藏的文件夹 —— 列表最上方单独一块（仅非搜索时显示；仍受「只看有命中」过滤） */
+  const pinnedRows = useMemo(() => {
+    if (searching) return [] as { id: string; name: string; depth: number; fileCount: number; hasChildren: boolean }[]
+    const out: { id: string; name: string; depth: number; fileCount: number; hasChildren: boolean }[] = []
+    for (const id of pinnedFolders) {
+      const f = tree.byId.get(id)
+      if (!f) continue
+      if (scopeOnlyHit && (hitByFolder.get(id) ?? 0) <= 0) continue
+      out.push({ id: f.id, name: f.name, depth: 0, fileCount: f.fileCount, hasChildren: (tree.children.get(id) ?? []).length > 0 })
+    }
+    return out
+  }, [searching, pinnedFolders, tree, scopeOnlyHit, hitByFolder])
+
+  /** v0.7.49：用户点展开/收起时提交并记进设置（打开面板自动补的展开不写盘） */
+  const commitExpanded = (next: Set<string>) => {
+    setExpanded(next)
+    onSaveExpandedFolders([...next])
+  }
   const toggleExpand = (id: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+    const next = new Set(expanded)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    commitExpanded(next)
+  }
+
+  const resetToTopLevel = () => {
+    commitExpanded(new Set(topLevelFolders.map((f) => f.id)))
+  }
+  /** A 态判定：当前展开状态是否「只展开了一级」——除顶层库根外，没有展开任何带子夹的深层文件夹（叶子 id 在不在展开集不影响显示） */
+  const onlyFirstLevel = useMemo(() => {
+    if (rootFolderId === null) return false
+    const top = new Set(topLevelFolders.map((f) => f.id))
+    for (const id of expanded) {
+      if (top.has(id)) continue
+      if ((tree.children.get(id) ?? []).length > 0) return false
+    }
+    return true
+  }, [expanded, tree, topLevelFolders, rootFolderId])
+  /** B 态：展开全部已勾选文件夹（以及它们的上级路径 + 顶层库根；与打开面板时的展开同一套口径） */
+  const expandCheckedFolders = () => {
+    const next = new Set<string>(topLevelFolders.map((f) => f.id))
+    for (const id of selected) {
+      next.add(id)
+      for (const a of ancestorsOf(tree, id)) next.add(a)
+    }
+    commitExpanded(next)
+  }
+  /** v0.7.44（用户确认：4 是 / 5 可以 / 6 只换提示）：三横线在「只展开一级（A）」与「展开全部已勾选（B）」间切换 */
+  const toggleRootExpand = () => {
+    if (onlyFirstLevel) expandCheckedFolders()
+    else resetToTopLevel()
+  }
+
+  /** v0.7.49：行尾星标按钮（收藏/置顶）；pinned=true 时金色 */
+  const renderPinBtn = (id: string) => {
+    const pinned = pinnedFolders.includes(id)
+    return (
+      <button
+        type="button"
+        className={`folder-pin${pinned ? ' on' : ''}`}
+        data-pin={pinned ? '1' : '0'}
+        aria-pressed={pinned}
+        aria-label={pinned ? '取消置顶' : '置顶到列表上方'}
+        title={pinned ? '取消置顶（收藏）' : '置顶到列表上方（收藏）'}
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          onTogglePinnedFolder(id)
+        }}
+      >
+        ★
+      </button>
+    )
+  }
+
+  /** 目录行本体（普通树行与置顶块共用）；保留原选择器（.folder-row-wrap / .folder-row / input / .folder-name / .folder-count） */
+  const renderFolderRow = (
+    r: { id: string; name: string; depth: number; fileCount: number; hasChildren: boolean },
+    pinnedRow: boolean,
+  ) => {
+    const { on, partial } = rowState(r.id)
+    const isExclRow = isExclude && excludeSet.has(r.id)
+    const isOpen = expanded.has(r.id) || searching
+    const hitN = hitByFolder.get(r.id) ?? 0
+    return (
+      <div
+        key={pinnedRow ? `pin-${r.id}` : r.id}
+        className={`folder-row-wrap${on ? ' on' : ''}${partial ? ' is-partial' : ''}${isExclRow ? ' is-excl' : ''}${pinnedRow ? ' is-pinned-row' : ''}`}
+        data-partial={partial ? '1' : undefined}
+        data-excluded={isExclRow ? '1' : undefined}
+        data-pinned-row={pinnedRow ? '1' : undefined}
+        style={{ paddingLeft: pinnedRow ? 0 : r.depth * 14 }}
+      >
+        {pinnedRow ? (
+          <span className="folder-carets is-empty" />
+        ) : r.hasChildren ? (
+          rootFolderId !== null && r.depth === 0 && r.id === rootFolderId ? (
+            <button
+              type="button"
+              className="folder-carets root-reset"
+              data-root-reset="1"
+              data-root-mode={onlyFirstLevel ? 'level1' : 'selected'}
+              onClick={toggleRootExpand}
+              title={onlyFirstLevel ? '展开全部已勾选文件夹' : '只看一级子目录（收起多级目录）'}
+              aria-label={onlyFirstLevel ? '展开全部已勾选文件夹' : '只看一级子目录（收起多级目录）'}
+            >
+              <IconMenu size={14} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="folder-carets"
+              onClick={() => toggleExpand(r.id)}
+              title={isOpen ? '收起' : '展开'}
+              aria-label={isOpen ? '收起' : '展开'}
+            >
+              {isOpen ? '▾' : '▸'}
+            </button>
+          )
+        ) : (
+          <span className="folder-carets is-empty" />
+        )}
+        <label className="folder-row" style={{ paddingLeft: 2 }} title={pinnedRow ? folderPath(tree, r.id) : folderPath(tree, r.id)}>
+          <input
+            type="checkbox"
+            checked={on}
+            ref={(el) => {
+              /* 系统自带「半选横杠」：只设 DOM 的 indeterminate，不改 checked 语义 */
+              if (el) el.indeterminate = partial
+            }}
+            onChange={() => clickRow(r.id)}
+          />
+          <IconFolder size={12} />
+          <span className="folder-name">{r.name}</span>
+          {isExclude && excludeRawSet.has(r.id) && <span className="folder-excl-tag">已排除</span>}
+          <span
+            className="folder-stat"
+            title={`当前命中 ${hitN.toLocaleString()} 张 / 该文件夹总数 ${r.fileCount.toLocaleString()} 张（都含子文件夹）`}
+          >
+            <span className={`folder-hit${hitN === 0 ? ' is-zero' : ''}`} data-hit={hitN}>
+              {hitN.toLocaleString()}
+            </span>
+            <span className="folder-sep"> / </span>
+            <span className="folder-count">{r.fileCount.toLocaleString()}</span>
+          </span>
+        </label>
+        {renderPinBtn(r.id)}
+      </div>
+    )
   }
 
   /** 「只看已选」时列表只剩已选项；已选中但不在当前结果里的项单独列在下面并打标 */
@@ -161,14 +528,14 @@ export function ScopeControl({
   const shownIdSet = useMemo(() => new Set(rowsShown.map((r) => r.id)), [rowsShown])
   const outsideRows = useMemo(() => {
     const out: { id: string; name: string; fileCount: number }[] = []
-    if (!onlySelected) return out
+    if (!onlySelected || isExclude) return out
     for (const id of selected) {
       if (shownIdSet.has(id)) continue
       const f = tree.byId.get(id)
       if (f) out.push({ id: f.id, name: f.name, fileCount: f.fileCount })
     }
     return out
-  }, [onlySelected, selected, shownIdSet, tree])
+  }, [onlySelected, isExclude, selected, shownIdSet, tree])
 
   /** 全选复选框：替换模式=换成搜索结果；追加模式=并入 */
   const onBulkCheck = () => {
@@ -179,11 +546,39 @@ export function ScopeControl({
       onSelectFolders(bulkIds, !allChecked)
     }
   }
-  /** 反选也跟随开关：替换=结果内反转后整体替换；追加=只在结果内加减 */
+  /**
+   * v0.7.48（用户选 B）反选：
+   *   · 无搜索词：把范围变成「全库 − 当前已选（最外层夹，含子树）」= 排除模式；已在排除模式则反过来只选被排除的那些。
+   *     当前已是全库（没选任何夹、也没排除）时没有可反选的内容 → 按钮置灰。
+   *   · 有搜索词：仍按旧口径只对「搜索命中的文件夹」那一批翻转（替换 / 追加）。
+   */
+  const invertDisabled = bulkIds.length === 0 || (!searching && scope.kind === 'all' && !isExclude)
+  const invertTitle = !searching
+    ? isExclude
+      ? '反选：范围改成只选「当前被排除的文件夹」（全库 − 排除 → 只选它们）'
+      : '反选：范围变成「全库 − 当前已选文件夹（含子树）」—— 把当前选的排除掉，其余全选'
+    : bulkMode === 'replace'
+      ? '把结果里已勾的取消、未勾的勾上，并丢弃结果外的已选'
+      : '把当前搜索结果里已勾的取消、未勾的勾上（结果外不动）'
   const onInvertClick = () => {
+    if (!searching) {
+      if (isExclude) onReplaceFolders(excludeTop)
+      else if (selectedTop.length > 0) onSetExclude(selectedTop)
+      return
+    }
     if (bulkMode === 'replace') onReplaceFolders(bulkIds.filter((id) => !selectedSet.has(id)))
     else onInvertFolders(bulkIds)
   }
+
+  /* v0.7.35：排序按钮定义（一排快捷 chip；名称/数量可点同枚切升↔降） */
+  const SORT_BTNS: { key: FolderSortKey; label: string; title: string; hasDir?: boolean }[] = [
+    { key: 'host', label: '主程序', title: '主程序顺序：沿用主程序文件夹列表的先后顺序（默认）' },
+    { key: 'manual', label: '手动', title: '手动顺序：按主程序里手动拖动排列的顺序（ranking）' },
+    // v0.7.38：「最近」= 最近操作过的图片所在文件夹（看图/对比/加入挑选单/加入看板/打标签），连同整条上级路径；没有过的按宿主顺序排后面
+    { key: 'recent', label: '最近', title: '最近操作：按看过 / 对比过 / 加入挑选单 / 加入看板 / 打过标签的图片所在文件夹排序（含整条上级路径；最近操作的在最前，没操作过的排后面）' },
+    { key: 'name', label: '名称', title: '按名称排序（中文拼音）；再点一次切换 升序 / 降序', hasDir: true },
+    { key: 'count', label: '数量', title: '按文件夹的图片数量排序（宿主给的含子文件夹数量）；再点一次切换 降序 / 升序', hasDir: true },
+  ]
 
   const toggleTitle =
     scope.kind === 'folders'
@@ -195,65 +590,91 @@ export function ScopeControl({
           : '还没有选过文件夹 —— 点 ▾ 勾选'
 
   return (
-    <div className="scope" ref={wrapRef}>
-      <button
-        type="button"
-        className={`scope-main${scope.kind === 'folders' ? '' : ' is-all'}`}
-        onClick={onToggle}
-        title={toggleTitle}
-      >
-        {scope.kind === 'folders' ? <IconFolder size={13} /> : <IconLibrary size={13} />}
-        <span className="scope-name">{label}</span>
-        <span className="scope-count">{scopeCount.toLocaleString()}</span>
-      </button>
-      <button
-        type="button"
-        className={`scope-caret${open ? ' is-open' : ''}`}
-        onClick={() => setOpen((v) => !v)}
-        title="选择筛选范围（可多选文件夹）"
-        aria-label="选择筛选范围"
-        aria-expanded={open}
-      >
-        <IconChevronDown />
-      </button>
+    <div className={`scope${pinned ? ' is-pinned' : ''}`} ref={wrapRef}>
+      {/* v0.7.27：常驻时顶栏这两枚按钮整个收起来（用户定的：只留左侧一个入口，
+          免得两个入口显示不一致）。面板本体仍然挂在 .scope 里，只是用 fixed 定位挪到窗口左侧。 */}
+      {!pinned && (
+        <>
+          <button
+            type="button"
+            className={`scope-main${scope.kind === 'folders' ? '' : ' is-all'}`}
+            onClick={onToggle}
+            title={toggleTitle}
+          >
+            {scope.kind === 'folders' ? <IconFolder size={13} /> : <IconLibrary size={13} />}
+            <span className="scope-name">{label}</span>
+            <span className="scope-count">{scopeCount.toLocaleString()}</span>
+          </button>
+          <button
+            type="button"
+            className={`scope-caret${open ? ' is-open' : ''}`}
+            onClick={() => setOpen((v) => !v)}
+            title="选择筛选范围（可多选文件夹）"
+            aria-label="选择筛选范围"
+            aria-expanded={open}
+          >
+            <IconChevronDown />
+          </button>
+        </>
+      )}
 
-      {open && (
-        <div className="scope-panel" role="dialog" aria-label="筛选范围">
-          <div className="scope-panel-head">
-            <span>筛选范围</span>
-            <span className="scope-path" title={path}>
-              {path}
-            </span>
+      {showPanel && (
+        <div
+          className={`scope-panel${pinned ? ' is-pinned' : ''}`}
+          role={pinned ? 'complementary' : 'dialog'}
+          aria-label="筛选范围"
+          style={pinned ? { width: dragW ?? pinWidth } : undefined}
+        >
+          {pinned && (
+            <div
+              className="scope-grip"
+              onPointerDown={onGripDown}
+              onPointerMove={onGripMove}
+              onPointerUp={onGripUp}
+              onPointerCancel={onGripUp}
+              title="拖动调整宽度"
+              aria-label="拖动调整范围面板宽度"
+            />
+          )}
+          {/*
+            v0.7.47 行的重排（用户要求）：
+              第1行 = 标题 │ 5 个排序按钮（主程序/手动/最近/名称/数量；去掉「排序」二字）
+               （原第1行的「全库」挪去第4行；「含子文件夹」挪进设置；「当前夹」快捷按钮移除）
+              最近…（原样）
+              搜索行 = 搜索框(变窄) │ ☑全选全部/全选结果 │ 替换|追加
+              第4行 = 全库 · 反选 · 仅已选 · 已选数据（一行）
+          */}
+          <div className="scope-head-row">
+            <div className="scope-panel-head" title={path}>
+              <span>筛选范围</span>
+            </div>
+            {/* v0.7.47：文件夹排序按钮从第 2 行并进第 1 行（同一层兄弟的先后；点当前这枚在 升/降 间切换） */}
+            <div className="scope-sort-row scope-sort-inline" role="group" aria-label="文件夹排序">
+              {SORT_BTNS.map((b) => {
+                const on = folderSort.key === b.key
+                const arrow = b.hasDir && on ? (folderSort.dir === 'asc' ? ' ↑' : ' ↓') : ''
+                return (
+                  <button
+                    type="button"
+                    key={b.key}
+                    className={`scope-sort-btn${on ? ' on' : ''}`}
+                    data-sort={b.key}
+                    data-dir={b.hasDir && on ? folderSort.dir : undefined}
+                    aria-pressed={on}
+                    title={b.title}
+                    onClick={() => onChangeFolderSort(nextFolderSort(folderSort, b.key))}
+                  >
+                    {b.label}
+                    {arrow}
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
           {!hasFullData && (
             <div className="scope-note">还没有全库数据：先点「扫描」一次，才能按文件夹筛选（结果会缓存，之后各文件夹通用）。</div>
           )}
-
-          <div className="scope-quick">
-            <button
-              type="button"
-              className={`scope-quick-btn${scope.kind === 'all' ? ' on' : ''}`}
-              onClick={onSelectAll}
-              title="整库（不限制文件夹）"
-            >
-              <IconLibrary size={13} />
-              <span>全库</span>
-              <span className="scope-quick-tag">{hasFullData ? totalCount.toLocaleString() : '—'}</span>
-            </button>
-            {hostFolder && (
-              <button
-                type="button"
-                className={`scope-quick-btn${selectedSet.has(hostFolder.id) && selected.length === 1 ? ' on' : ''}`}
-                onClick={() => onToggleFolder(hostFolder.id)}
-                title="打开插件时主界面所在的文件夹（只选它）"
-              >
-                <IconFolder size={13} />
-                <span className="scope-quick-name">{hostFolder.name}</span>
-                <span className="scope-quick-tag">当前</span>
-              </button>
-            )}
-          </div>
 
           {recentFolders.length > 0 && (
             <div className="scope-recent">
@@ -279,83 +700,79 @@ export function ScopeControl({
             </div>
           )}
 
-          <label className="check scope-sub">
+          {/* v0.7.20：搜索框与「替换 / 追加」同一行（替换/追加是"全选"的语义开关，贴着全选更近没用，
+              贴着搜索框反而能一眼看出"它影响的是搜索结果"） */}
+          <div className="scope-search-row">
             <input
-              type="checkbox"
-              checked={scope.kind === 'folders' ? scope.includeSub : true}
-              onChange={onToggleIncludeSub}
-              disabled={scope.kind !== 'folders' || selected.length === 0}
+              ref={searchRef}
+              className="input scope-search"
+              placeholder={foldersLoaded ? '搜索文件夹…' : '文件夹列表加载中…'}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
             />
-            含子文件夹（对所有已选文件夹生效）
-          </label>
+            {/* v0.7.47：「全选全部/全选结果」复选框从第 4 行挪到搜索框后面（搜索框相应变窄） */}
+            <label
+              className="check scope-all-check"
+              title={
+                bulkMode === 'replace'
+                  ? '勾选 = 把已选范围换成当前搜索结果；取消 = 只去掉结果内的勾选'
+                  : '勾选/取消当前搜索结果里的全部文件夹（不动结果外的已选）'
+              }
+            >
+              <input
+                ref={bulkRef}
+                type="checkbox"
+                checked={allChecked}
+                onChange={onBulkCheck}
+                disabled={bulkIds.length === 0}
+              />
+              {searching ? `全选结果（${bulkIds.length}）` : `全选全部（${bulkIds.length}）`}
+            </label>
+            <div className="scope-mode" role="group" aria-label="全选方式">
+              <button
+                type="button"
+                className={bulkMode === 'replace' ? 'on' : ''}
+                aria-pressed={bulkMode === 'replace'}
+                onClick={() => setBulkMode('replace')}
+                title="全选 = 用当前搜索结果替换已选范围（默认）"
+              >
+                替换
+              </button>
+              <button
+                type="button"
+                className={bulkMode === 'append' ? 'on' : ''}
+                aria-pressed={bulkMode === 'append'}
+                onClick={() => setBulkMode('append')}
+                title="全选 = 把当前搜索结果加入已选范围（保留结果外的已选）"
+              >
+                追加
+              </button>
+            </div>
+          </div>
 
-          <input
-            ref={searchRef}
-            className="input scope-search"
-            placeholder={foldersLoaded ? '搜索文件夹…' : '文件夹列表加载中…'}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-
-          {/* 批量选择：作用于「当前搜索结果」（无搜索词时=全部文件夹）
-              v0.3.5：搜索结果与已选范围解耦 —— 默认「替换」，可切「追加」；已选拆成结果内/结果外 */}
+          {/* v0.7.47：第 4 行 = 全库 · 反选 · 仅已选 · 已选数据（一行展示，不换行） */}
           <div className="scope-bulk">
             <div className="scope-bulk-row">
-              <div className="scope-mode" role="group" aria-label="全选方式">
-                <button
-                  type="button"
-                  className={bulkMode === 'replace' ? 'on' : ''}
-                  aria-pressed={bulkMode === 'replace'}
-                  onClick={() => setBulkMode('replace')}
-                  title="全选 = 用当前搜索结果替换已选范围（默认）"
-                >
-                  替换
-                </button>
-                <button
-                  type="button"
-                  className={bulkMode === 'append' ? 'on' : ''}
-                  aria-pressed={bulkMode === 'append'}
-                  onClick={() => setBulkMode('append')}
-                  title="全选 = 把当前搜索结果加入已选范围（保留结果外的已选）"
-                >
-                  追加
-                </button>
-              </div>
-              <label
-                className="check"
-                title={
-                  bulkMode === 'replace'
-                    ? '勾选 = 把已选范围换成当前搜索结果；取消 = 只去掉结果内的勾选'
-                    : '勾选/取消当前搜索结果里的全部文件夹（不动结果外的已选）'
-                }
+              <button
+                type="button"
+                className={`scope-quick-btn${scope.kind === 'all' ? ' on' : ''}`}
+                data-scope-all="1"
+                onClick={onSelectAll}
+                title="整库（不限制文件夹）"
               >
-                <input
-                  ref={bulkRef}
-                  type="checkbox"
-                  checked={allChecked}
-                  onChange={onBulkCheck}
-                  disabled={bulkIds.length === 0}
-                />
-                {searching ? `全选结果（${bulkIds.length}）` : `全选全部（${bulkIds.length}）`}
-              </label>
+                {/* v0.7.35：全库按钮不再带数量（顶部已有「总 N」统计，用户要求去掉重复数字） */}
+                <IconLibrary size={13} />
+                <span>全库</span>
+              </button>
               <button
                 type="button"
                 className="btn-ghost"
                 onClick={onInvertClick}
-                disabled={bulkIds.length === 0}
-                title={
-                  bulkMode === 'replace'
-                    ? '把结果里已勾的取消、未勾的勾上，并丢弃结果外的已选'
-                    : '把当前搜索结果里已勾的取消、未勾的勾上（结果外不动）'
-                }
+                disabled={invertDisabled}
+                title={invertTitle}
               >
                 反选
               </button>
-            </div>
-            <div className="scope-bulk-row">
-              <span className="hint scope-selcount" title="已选文件夹数 = 当前筛选范围">
-                {searching ? `已选 ${selected.length}（结果内 ${inResults} / 结果外 ${outsideCount}）` : `已选 ${selected.length} 个`}
-              </span>
               <button
                 type="button"
                 className={`btn-ghost scope-only${onlySelected ? ' on' : ''}`}
@@ -363,45 +780,53 @@ export function ScopeControl({
                 onClick={() => setOnlySelected((v) => !v)}
                 title="只列出已选中的文件夹（含不在当前搜索结果里的）"
               >
-                只看已选
+                仅已选
               </button>
+              {/* v0.7.49：只看有命中（默认关、记住） */}
+              <label
+                className="check scope-hit-only"
+                title="只看有命中的文件夹：隐藏当前筛选下没有命中的文件夹（上级路径自动保留）"
+              >
+                <input
+                  type="checkbox"
+                  checked={scopeOnlyHit}
+                  onChange={(e) => onChangeScopeOnlyHit(e.target.checked)}
+                  data-hit-only="1"
+                />
+                只看有命中
+              </label>
+              <span className="hint scope-selcount" title="当前筛选范围 = 已选文件夹 / 全库 − 排除">
+                {isExclude
+                  ? `全库 − 排除 ${excludeTop.length} 个${carriedEx > 0 ? `（含子夹 ${carriedEx} 个）` : ''}`
+                  : searching
+                    ? `已选 ${selectedTop.length}${carriedSub > 0 ? `（含子夹 ${carriedSub}）` : ''}（结果内 ${inResults} / 结果外 ${outsideCount}）`
+                    : `已选 ${selectedTop.length} 个${carriedSub > 0 ? `（含子夹 ${carriedSub} 个）` : ''}`}
+              </span>
             </div>
           </div>
 
           <div className="folder-list">
             {!foldersLoaded && <div className="hint" style={{ padding: '10px 8px' }}>正在读取文件夹列表…</div>}
-            {foldersLoaded && rowsShown.length === 0 && outsideRows.length === 0 && (
-              <div className="hint" style={{ padding: '10px 8px' }}>
-                {onlySelected ? '还没有已选的文件夹' : searching ? '没有匹配的文件夹' : '宿主没有返回文件夹'}
+            {foldersLoaded && pinnedRows.length > 0 && (
+              <div className="folder-pins" data-pins="1">
+                {pinnedRows.map((r) => renderFolderRow(r, true))}
+                <div className="folder-pins-sep" />
               </div>
             )}
-            {rowsShown.map((r) => {
-              const on = selectedSet.has(r.id)
-              const isOpen = expanded.has(r.id) || searching
-              return (
-                <div key={r.id} className={`folder-row-wrap${on ? ' on' : ''}`}>
-                  {r.hasChildren ? (
-                    <button
-                      type="button"
-                      className="folder-carets"
-                      onClick={() => toggleExpand(r.id)}
-                      title={isOpen ? '收起' : '展开'}
-                      aria-label={isOpen ? '收起' : '展开'}
-                    >
-                      {isOpen ? '▾' : '▸'}
-                    </button>
-                  ) : (
-                    <span className="folder-carets is-empty" />
-                  )}
-                  <label className="folder-row" style={{ paddingLeft: 2 + r.depth * 14 }} title={folderPath(tree, r.id)}>
-                    <input type="checkbox" checked={on} onChange={() => onToggleFolder(r.id)} />
-                    <IconFolder size={12} />
-                    <span className="folder-name">{r.name}</span>
-                    <span className="folder-count">{r.fileCount.toLocaleString()}</span>
-                  </label>
-                </div>
-              )
-            })}
+            {foldersLoaded && rowsShown.length === 0 && outsideRows.length === 0 && (
+              <div className="hint" style={{ padding: '10px 8px' }}>
+                {onlySelected
+                  ? '还没有已选的文件夹'
+                  : scopeOnlyHit
+                    ? searching
+                      ? '没有匹配且命中的文件夹'
+                      : '当前筛选下没有命中的文件夹'
+                    : searching
+                      ? '没有匹配的文件夹'
+                      : '宿主没有返回文件夹'}
+              </div>
+            )}
+            {rowsShown.map((r) => renderFolderRow(r, false))}
             {/* 已选中、但不在当前搜索结果里 → 单独列出并打标，便于发现和逐个取消 */}
             {outsideRows.map((r) => (
               <div key={`out-${r.id}`} className="folder-row-wrap on is-outside">
@@ -418,7 +843,11 @@ export function ScopeControl({
           </div>
 
           <div className="scope-foot">
-            <span className="hint">已选 {selected.length} 个文件夹{scope.kind === 'folders' && selected.length > 0 ? `（并集，${scope.includeSub ? '含子文件夹' : '仅本层'}）` : ''}</span>
+            <span className="hint">
+              {isExclude
+                ? `全库 − 排除 ${excludeTop.length} 个文件夹（${excludeInc ? `含子文件夹${carriedEx > 0 ? `，共排除 ${carriedEx} 个子夹` : ''}` : '仅本层'}）`
+                : `已选 ${selectedTop.length} 个文件夹${scope.kind === 'folders' && selectedTop.length > 0 ? `（并集，${scope.includeSub ? `含子文件夹${carriedSub > 0 ? `，带上 ${carriedSub} 个子夹` : ''}` : '仅本层'}）` : ''}`}
+            </span>
             <button type="button" className="btn-ghost" onClick={onRefreshFolders} disabled={!foldersLoaded}>
               刷新文件夹列表
             </button>

@@ -28,9 +28,14 @@ export interface MediaEntry {
   isFolder?: boolean
 }
 
-/** 筛选范围：整库 / 一组文件夹（并集，共用「含子文件夹」开关） */
+/**
+ * 筛选范围：
+ *   · all = 整库；带 exclude（非空）时 = **全库 减去** 这些文件夹（v0.7.48「排除模式」，反选的结果）
+ *     —— exclude 里只存最外层被排除的夹；includeSub 决定排除时是否连子树一起排（默认 true）
+ *   · folders = 一组文件夹（并集，共用「含子文件夹」开关）
+ */
 export type Scope =
-  | { kind: 'all' }
+  | { kind: 'all'; exclude?: string[]; includeSub?: boolean }
   | { kind: 'folders'; ids: string[]; includeSub: boolean }
 
 /** 数据来源（决定「要不要扫描」的用户可见状态） */
@@ -44,6 +49,8 @@ export interface FolderInfo {
   parentId: string
   /** 宿主给出的「含子孙」文件数 */
   fileCount: number
+  /** v0.7.35：宿主的手动排序键（主程序里拖动排序用的 ranking；空串 = 宿主没给） */
+  ranking?: string
   inTrash: boolean
 }
 

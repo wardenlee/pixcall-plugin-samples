@@ -135,7 +135,7 @@ function check(name, actual, expected) {
     return kids.length
   })
   console.log('        （结构检查见截图）')
-  check('标题「Pixcall 分组筛选」', /Pixcall 分组筛选/.test(bodyText), true)
+  check('标题「Pixcall 增强筛选」', /Pixcall 增强筛选/.test(bodyText), true)
   check('有范围胶囊「全库」', /全库/.test(bodyText), true)
 
   console.log('\n== ③ 手动扫描 ==')

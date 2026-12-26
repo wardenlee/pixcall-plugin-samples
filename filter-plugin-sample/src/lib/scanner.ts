@@ -98,6 +98,8 @@ export async function listFolders(): Promise<FolderInfo[]> {
         name: String(r.name ?? ''),
         parentId: r.parentId == null ? '' : String(r.parentId),
         fileCount: asNum(r.fileCount) ?? 0,
+        // v0.7.35：保留宿主的手动排序键（范围面板「手动顺序」用）；数组顺序 = 宿主返回顺序，不在这里重排
+        ranking: r.ranking == null ? '' : String(r.ranking),
         inTrash: false,
       })
     }
@@ -173,7 +175,32 @@ export async function entriesByIds(ids: string[]): Promise<MediaEntry[]> {
 
 /** 按范围裁剪（纯本地计算；范围来自全库数据，多文件夹取并集） */
 export function filterByScope(all: MediaEntry[], scope: Scope, tree: FolderTree): MediaEntry[] {
-  if (scope.kind === 'all') return all
+  if (scope.kind === 'all') {
+    const ex = scope.exclude
+    if (!ex || ex.length === 0) return all
+    /* v0.7.48「排除模式」：全库 减去 被排除文件夹（includeSub 默认开 → 连子树一起排） */
+    const bad = new Set<string>()
+    const q: string[] = []
+    for (const id of ex) {
+      if (!bad.has(id)) {
+        bad.add(id)
+        q.push(id)
+      }
+    }
+    if (scope.includeSub !== false) {
+      let guard = 0
+      while (q.length && guard++ < 200000) {
+        const cur = q.shift() as string
+        for (const child of tree.children.get(cur) ?? []) {
+          if (!bad.has(child.id)) {
+            bad.add(child.id)
+            q.push(child.id)
+          }
+        }
+      }
+    }
+    return all.filter((e) => !(e.parentId && bad.has(e.parentId)))
+  }
   if (scope.ids.length === 0) return all
 
   // 多根 BFS：一次遍历得到所有已选文件夹（及其子树）的并集，避免对每个文件夹重复遍历

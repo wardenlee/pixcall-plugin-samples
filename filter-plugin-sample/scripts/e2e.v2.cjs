@@ -138,7 +138,7 @@ function check(name, actual, expected) {
   const $ = (fn) => plugin.evaluate(fn)
 
   console.log('\n== ① 顶栏结构 ==')
-  check('标题', /Pixcall 分组筛选/.test(body), true)
+  check('标题', /Pixcall 增强筛选/.test(body), true)
   // 第1行：标题 + 数据 + 图标 + 窗口按钮
   const rowInfo = await plugin.evaluate(() => {
     const h = document.querySelector('header')

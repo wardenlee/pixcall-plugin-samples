@@ -1,5 +1,5 @@
 {
-  "name": "Pixcall Group Filter",
+  "name": "Pixcall Enhanced Filter",
   "description": "Filter library entries with per-tag-group logic: any / all / exclude",
-  "command.open": "Open group filter"
+  "command.open": "Open enhanced filter"
 }

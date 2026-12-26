@@ -2,7 +2,9 @@
  * 界面图标（内联 SVG，线性风格，stroke 1.6，对齐 Pixcall 的图标观感）
  *
  * ★ 2026-10-22：删掉与 Windows 标题栏图标重复的一套（IconShrink/Expand/Close），
- *   窗口控制统一用下面 3 个 10×10 的 Windows 风格图标。
+ *   窗口控制统一用下面这几个 10×10 的 Windows 风格图标。
+ * ★ v0.7.34：加回一条「短横线」（IconWinMin）—— 与主程序的最小化图标一致，
+ *   但这里不是系统最小化，是「收起成小条」（点「展开」还原）。
  */
 
 interface IconProps {
@@ -88,6 +90,18 @@ export function IconChevronDown({ size = 12, style, title }: IconProps) {
   )
 }
 
+/** 三条横线（库根目录：只看一级子目录 / 收起多级目录，v0.7.42） */
+export function IconMenu({ size = 14, style, title }: IconProps) {
+  return (
+    <svg {...base(size, style)} aria-hidden={title ? undefined : true}>
+      {title && <title>{title}</title>}
+      <path d="M4 7h16" />
+      <path d="M4 12h16" />
+      <path d="M4 17h16" />
+    </svg>
+  )
+}
+
 /** 返回（查看器左上角） */
 export function IconArrowLeft({ size = 14, style, title }: IconProps) {
   return (
@@ -113,6 +127,33 @@ export function IconSync({ size = 14, style, title }: IconProps) {
 }
 
 /* ═══════ Windows 标题栏风格（与主界面一致：细线、无圆角） ═══════ */
+
+/** 设置（齿轮）—— 用实心齿形：14px 下描边齿轮会糊成一团太阳 */
+export function IconGear({ size = 15, style, title }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      stroke="none"
+      aria-hidden={title ? undefined : true}
+      style={style}
+    >
+      {title && <title>{title}</title>}
+      <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" />
+    </svg>
+  )
+}
+
+/** 收起（短横线，与主程序最小化图标一致；行高居中） */
+export function IconWinMin({ size = 10 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth={1}>
+      <path d="M0.5 5.5h9" />
+    </svg>
+  )
+}
 
 /** 还原（两层矩形） */
 export function IconWinRestore({ size = 10 }: { size?: number }) {

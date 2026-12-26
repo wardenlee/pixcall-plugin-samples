@@ -223,7 +223,7 @@ function check(name, actual, expected) {
   console.log('\n== 界面渲染（★ 精度破坏的 groupId 也能归组）==')
   const bodyText = await page.textContent('body')
   check('不是白屏（body 有内容）', bodyText.trim().length > 30, true)
-  check('顶栏显示标题「Pixcall 分组筛选」', /Pixcall\s*分组筛选/.test(bodyText), true)
+  check('顶栏显示标题「Pixcall 增强筛选」', /Pixcall\s*增强筛选/.test(bodyText), true)
   check('顶栏显示「范围」与条目数', /范围/.test(bodyText) && /条目\s*500/.test(bodyText), true)
   for (const gn of GROUPS.map((g) => g.name)) {
     check(`组「${gn}」`, bodyText.includes(gn), true)

@@ -20,6 +20,7 @@ export function CompareView({
   supported,
   onRestore,
   onMaximize,
+  onCollapse,
   onCloseWindow,
   onClose,
 }: {
@@ -29,6 +30,8 @@ export function CompareView({
   supported: boolean
   onRestore: () => void
   onMaximize: () => void
+  /** v0.7.34：收起成右下角小条（假最小化） */
+  onCollapse: () => void
   /** 关闭插件窗口（右上角 ✕，与筛选页/单图页同源） */
   onCloseWindow: () => void
   /** 只关对比层、回原页面（返回箭头 / Esc） */
@@ -36,9 +39,29 @@ export function CompareView({
 }) {
   const cols = entries.length <= 2 ? 2 : entries.length === 3 ? 3 : 2
 
+  /* v0.7.19：M 也能退出对比 —— 与"进入对比"是同一个键，按一下进、再按一下出。
+   *
+   * 为什么写在这一层、而不是 App 那条全局键盘：
+   *   App 的 onKey 第一段就是「对比层 / 选图弹层开着 → 直接 return」（App.tsx 里那句
+   *   `if (pickerOpen || compareOpen || ...) return`），所以对比层开着时那条根本收不到 M。
+   *   而且"这一层自己能干什么"跟着这一层的挂载/卸载走，不会留下"层已经关了还把键吃了"的尾巴。
+   *
+   * Esc 那条一个字没改（原样 stopPropagation + 关闭）：Esc 在宿主那边还压着「还原窗口」，
+   * 别在插件里给它加 preventDefault。M 才需要 preventDefault —— 它是字符键。
+   * 带修饰键、输入法组字中一律不抢（守卫照抄 App）。 */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return
+      const t = e.target as HTMLElement | null
+      const tag = t?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || t?.isContentEditable) return
       if (e.key === 'Escape') {
+        e.stopPropagation()
+        onClose()
+        return
+      }
+      if (e.key.toLowerCase() === 'm') {
+        e.preventDefault()
         e.stopPropagation()
         onClose()
       }
@@ -50,19 +73,21 @@ export function CompareView({
   return (
     <div className="compare" role="dialog" aria-label={`对比 ${entries.length} 张`}>
       <div className="compare-bar">
-        <button type="button" className="compare-back" onClick={onClose} title="关闭对比（Esc）" aria-label="关闭对比">
+        <button type="button" className="compare-back" onClick={onClose} title="关闭对比（M / Esc）" aria-label="关闭对比">
           <IconArrowLeft />
         </button>
         <span className="compare-title">对比 {entries.length} 张</span>
         <span className="compare-names">
           {entries.map((e, i) => `${i + 1}. ${e.name || e.id}`).join('　')}
         </span>
-        <span className="compare-hint">Esc 返回</span>
+        {/* v0.7.19：这儿原来只写「Esc 返回」，用户不知道 M 也能退 —— 两个键都写上 */}
+        <span className="compare-hint">M / Esc 返回</span>
         <WindowControls
           stage={stage}
           supported={supported}
           onRestore={onRestore}
           onMaximize={onMaximize}
+          onCollapse={onCollapse}
           onClose={onCloseWindow}
           theme="dark"
         />

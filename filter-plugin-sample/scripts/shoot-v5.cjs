@@ -206,8 +206,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await page.screenshot({ path: shorts('shot-v5-3-grid.png') })
   console.log('saved shot-v5-3-grid.png')
 
-  // 查看器
+  // 查看器（点一下进不去就双击 —— 切换方式可能是「双击」，别写死手势）
   await page.locator('.grid-cell').first().click()
+  await wait(500)
+  if ((await page.locator('.viewer').count()) === 0) {
+    await page.locator('.grid-cell').first().dblclick()
+  }
   await page.waitForSelector('.viewer')
   await wait(1200)
   await page.screenshot({ path: shorts('shot-v5-4-viewer.png') })
@@ -237,7 +241,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     })
   const m1 = await measure()
   console.log('LAYOUT@viewer', JSON.stringify(m1))
-  await page.keyboard.press('Escape')
+  // v0.7.16：看图返回键改成 `（Esc 交还宿主「还原窗口」），这里也得跟着换
+  await page.keyboard.press('Backquote')
   await wait(300)
   await page.getByRole('button', { name: '筛选', exact: true }).click()
   await wait(300)

@@ -7,11 +7,12 @@
  *  1. **最长标签名优先**匹配（避免标签名里本身带「、」「空格」被切坏）；
  *  2. 剩下的文本按空格 / 逗号 / 顿号 / 分号 / 竖线 / 换行切成 token，做模糊匹配（包含 / 前缀 / 拼音）；
  *  3. 候选列表默认命中项全选，确认后一次性应用；未命中 token 明确列出来；
- *  4. 已应用的标签用 chip 展示，点 × 即撤销（=应用后可修改）。
+ *  4. v0.7.15：原来「已应用的标签用 chip 展示、点 × 撤销」那一块已并入筛选页第 3 行
+ *     「最近使用」（紫底白字＝正在生效，点一下取消），本组件只负责输入与候选。
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { BucketTag, GroupBucket, GroupFilter } from '../lib/filterCore'
+import type { BucketTag, GroupBucket } from '../lib/filterCore'
 
 const DELIMS = /[\s,，、;；/|]+/
 
@@ -95,18 +96,14 @@ export function matchTagText(text: string, groups: GroupBucket[]): { hits: TagHi
 
 export function TagPicker({
   groups,
-  filters,
   query,
   onQueryChange,
   onApply,
-  onRemove,
 }: {
   groups: GroupBucket[]
-  filters: Record<string, GroupFilter>
   query: string
   onQueryChange: (q: string) => void
   onApply: (picks: { groupId: string; tagId: string }[]) => void
-  onRemove: (groupId: string, tagId: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const [checked, setChecked] = useState<Record<string, boolean>>({})
@@ -132,19 +129,6 @@ export function TagPicker({
     return () => document.removeEventListener('mousedown', onDown)
   }, [open])
 
-  const activeTags = useMemo(() => {
-    const out: { groupId: string; groupLabel: string; tagId: string; tagName: string }[] = []
-    for (const g of groups) {
-      const f = filters[g.id]
-      if (!f || f.tagIds.length === 0) continue
-      for (const id of f.tagIds) {
-        const t = g.tags.find((x) => x.id === id)
-        out.push({ groupId: g.id, groupLabel: g.label || g.rawName, tagId: id, tagName: t?.name ?? id })
-      }
-    }
-    return out
-  }, [groups, filters])
-
   const checkedCount = Object.values(checked).filter(Boolean).length
 
   const apply = () => {
@@ -163,6 +147,8 @@ export function TagPicker({
       <input
         ref={inputRef}
         className="input tagbox-input"
+        /* v0.7.14：给主界面的 / 快捷键一个稳定的落点（不要靠 class 选，改样式会连带改行为） */
+        data-role="tag-search"
         placeholder="批量标签：粘贴 / 输入多个标签名，回车识别…"
         value={query}
         onChange={(e) => {
@@ -233,25 +219,10 @@ export function TagPicker({
         </div>
       )}
 
-      {activeTags.length > 0 && (
-        <div className="tagchips" title="已启用的筛选标签（点 × 撤销）">
-          {activeTags.map((t) => (
-            <span key={t.groupId + ':' + t.tagId} className="chip">
-              <span className="chip-group">{t.groupLabel}</span>
-              <span className="chip-name">{t.tagName}</span>
-              <button
-                type="button"
-                className="chip-x"
-                onClick={() => onRemove(t.groupId, t.tagId)}
-                title="撤销这个标签"
-                aria-label={`撤销 ${t.tagName}`}
-              >
-                ×
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
+      {/* v0.7.15：这里原来还有一串「已启用条件」胶囊（浅紫底 + ×）。
+          用户判定它和第 3 行的「最近使用」是同一批标签的两份显示（"不是互补关系"），
+          要求合并到第 3 行、用紫底白字表示已选中 —— 所以整块撤掉，
+          撤销单个条件改成"在第 3 行点那个紫的"（效果一样，且不再多占一行）。 */}
     </div>
   )
 }

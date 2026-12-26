@@ -195,6 +195,63 @@ button {
   color: #fff;
 }
 
+/* ═══════ v0.7.34：收起小条（假最小化，窗口缩成 360×32 停在屏幕右下角；v0.7.36 由 48 压到 1 行高） ═══════ */
+
+/* v0.7.36：小条高度 48 → 32（1 行高）—— 图标/字号/按钮同步收紧 */
+.mini-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  padding: 0 5px 0 10px;
+  background: #fff;
+  border: 1px solid #d5d9e0;
+  color: #1f2328;
+  font-size: 12.5px;
+  user-select: none;
+  overflow: hidden;
+  -webkit-app-region: drag;
+}
+.mini-bar button {
+  -webkit-app-region: no-drag;
+}
+.mini-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: #6e5df6;
+  flex-shrink: 0;
+}
+.mini-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mini-expand {
+  flex-shrink: 0;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid #dadce0;
+  border-radius: 5px;
+  background: #fff;
+  color: #3c4043;
+  font-size: 11.5px;
+  line-height: 1;
+  cursor: pointer;
+}
+.mini-expand:hover {
+  background: #f1f3f4;
+}
+.mini-close {
+  width: 28px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
 /* ═══════ 范围控件 ═══════ */
 
 .scope {
@@ -208,15 +265,16 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  max-width: 260px;
-  padding: 2px 4px 2px 10px;
+  /* v0.7.20：入口偏小 → 加宽（260→320）、加高（上下 padding 2→4）、字号 12→12.5 */
+  max-width: 320px;
+  padding: 4px 6px 4px 10px;
   border: 1px solid #6e5df6;
   border-right: none;
   border-radius: 12px 0 0 12px;
   background: #e9e7fd;
   color: #4a37c9;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
 }
 .scope-main.is-all {
@@ -244,8 +302,9 @@ button {
 .scope-caret {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 26px;
+  /* v0.7.20：24×26 → 28×30，跟加高后的主按钮对齐（原来 ▾ 比主按钮矮一截，看着像坏的） */
+  width: 28px;
+  height: 30px;
   border: 1px solid #6e5df6;
   border-radius: 0 12px 12px 0;
   background: #e9e7fd;
@@ -269,13 +328,18 @@ button {
 
 .scope-panel {
   position: absolute;
-  top: 32px;
+  top: 36px;
   left: 0;
   z-index: 600;
-  width: 340px;
-  /* v0.3.6：不再固定 460px —— 顶部内容变多时面板整体向下扩充，把空间让给下部文件夹显示区。
-     上限 = min(绝对上限 620px, 视口剩余空间)，窗口越矮，仍保证面板不溢出视口 */
-  max-height: min(620px, calc(100vh - 44px));
+  /* v0.7.20：340 → 442（向右加宽约 30%），扩大文件夹列表的横向空间 */
+  width: 442px;
+  /* v0.7.21：用户要「高度延伸至底部」—— 不再算固定目标高度，直接给"一直到视口底、留 8px"。
+     为什么是 100vh - 50：面板 top:36px 是相对 .scope 的，而 .scope 在顶栏 6px 内边距里 →
+     面板顶边落在视口 42px 处；42 + 8（底部留白）= 50。顶栏高度固定 43px 且不换行，
+     窗口拖窄也不会变，所以这个常量对所有窗口尺寸都成立（e2e 有断言盯着"底边离视口底 8px"）。
+     max(240px, …)：视口极矮时保底 240px，宁可底部溢出一点也不让它压成一条缝。
+     （v0.7.20 是 min(700px, 视口-44)：屏幕高的时候底下会空一截，这正是这次要去掉的。） */
+  height: max(240px, calc(100vh - 50px));
   display: flex;
   flex-direction: column;
   padding: 8px;
@@ -283,6 +347,20 @@ button {
   border: 1px solid #dadce0;
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(60, 64, 67, 0.22);
+  /* 定高之后内容万一超了，宁可裁在圆角里，也不要溢出到面板外面 */
+  overflow: hidden;
+}
+
+/* v0.7.20：第 1 行 = 标题 + 全库(数量) + 含子文件夹（原来散在三行） */
+.scope-head-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 0 2px 8px;
+}
+.scope-head-row .scope-panel-head {
+  padding: 0;
 }
 
 .scope-panel-head {
@@ -313,12 +391,7 @@ button {
   line-height: 1.45;
 }
 
-.scope-quick {
-  display: flex;
-  gap: 6px;
-  padding: 0 2px 6px;
-  flex-wrap: wrap;
-}
+/* v0.7.20：「全库」从单独一行挪进第 1 行后，这个包裹层不再需要 */
 .scope-quick-btn {
   display: inline-flex;
   align-items: center;
@@ -358,7 +431,9 @@ button {
   white-space: nowrap;
 }
 .scope-sub {
-  padding: 2px 4px 6px;
+  /* v0.7.20：挪进第 1 行后不再独占一行，只留左右一点余量 */
+  padding: 0 2px;
+  flex-shrink: 0;
 }
 
 .input {
@@ -371,6 +446,18 @@ button {
 }
 .input:focus {
   border-color: #6e5df6;
+}
+/* v0.7.20：搜索框 + 替换/追加 同一行（替换/追加靠右，不再跟"全选"挤在一起） */
+.scope-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px 6px;
+}
+.scope-search-row .scope-search {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
 }
 .scope-search {
   margin: 0 2px 6px;
@@ -438,7 +525,8 @@ button {
   color: #4a37c9;
 }
 .scope-selcount {
-  flex: 1;
+  /* v0.7.20：四个元素并成一行后，这串文字不再"吃掉剩余空间"，让整排靠左挤在一起 */
+  flex: 0 0 auto;
   min-width: 0;
   white-space: nowrap;
 }
@@ -521,6 +609,22 @@ button {
   min-width: 0;
 }
 
+/* ═══════ v0.7.14：工具栏按语义分组 ═══════
+ * 竖线左边＝显示/条件这类"常驻状态"，右边＝点一下就结束的"一次性动作"。
+ * 用 1px 竖条而不是空白间隔：空白在 flex-wrap 换行后会消失，竖线也换行，
+ * 但至少不会让人把两组的按钮看成一组。 */
+.tb-sep {
+  width: 1px;
+  height: 16px;
+  background: #e0e3e7;
+  margin: 0 3px;
+  flex: 0 0 auto;
+  -webkit-app-region: no-drag;
+}
+
+/* 排序方案 chip（v0.7.16 回滚回平铺形态）：靠 .sort-presets / .sort-chip 那两个通用类，
+   下面那条 .toolbar-presets 只加一点左内边距。v0.7.14 的 .sort-toggle 三段式按钮已撤掉。 */
+
 .btn {
   padding: 4px 10px;
   border: 1px solid #dadce0;
@@ -597,26 +701,37 @@ button {
   padding: 4px 12px 12px;
 }
 
+/* 2026-11-29：改成「一个组 = 一块底色」—— 组名行和它下面的标签同属一块，块与块之间留白缝。
+   上一版只给组名行上底色，标签留白底，看起来像上下两块，用户反馈层次反而不对。
+   底色仍用与主界面一致的中性浅灰 #f1f3f4。 */
 .group {
-  padding: 5px 0;
-  border-bottom: 1px solid #f1f3f4;
+  background: #f1f3f4;
+  border-radius: 8px;
+  padding: 3px 8px 8px;
+  margin-bottom: 8px;
+}
+.group:last-child {
+  margin-bottom: 0;
 }
 .group-head {
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 2px 0;
 }
+/* 2026-11-28：折叠三角放大到约 2 倍（12px → 22px），原来太小看不清；line-height:1 防止撑高行距 */
 .fold {
-  width: 18px;
+  width: 24px;
   border: none;
   background: transparent;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 22px;
+  line-height: 1;
   color: #5f6368;
   padding: 0;
 }
 .group-name {
-  font-weight: 500;
+  font-weight: 600;
   font-size: 12.5px;
 }
 .badge {
@@ -653,7 +768,8 @@ button {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  padding: 6px 0 4px 26px;
+  /* 左缩进 = 折叠三角宽(24) + gap(8) = 32，让 chips 与组名左对齐（.group 自己已有 8 的左内边距） */
+  padding: 6px 0 4px 32px;
 }
 .tag {
   padding: 2px 10px;
@@ -792,6 +908,42 @@ button {
   flex-shrink: 0;
 }
 
+/* v0.7.17：页脚「专注中」胶囊 —— 本身就是退出按钮。
+   「看全部」用琥珀色：它代表"标签条件暂时没生效"，不能用和普通状态一样的灰/紫，否则看不出异常。 */
+.focus-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 9px;
+  border: 1px solid #d8d4ff;
+  border-radius: 999px;
+  background: #f2f0ff;
+  color: #4b3fd6;
+  font-size: 11px;
+  line-height: 17px;
+  cursor: pointer;
+  max-width: 46%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.focus-pill:hover {
+  background: #e8e4ff;
+}
+.focus-pill-all {
+  border-color: #edc87d;
+  background: #fff7e6;
+  color: #8a5a00;
+}
+.focus-pill-all:hover {
+  background: #ffefd1;
+}
+.focus-pill-x {
+  flex-shrink: 0;
+  opacity: 0.85;
+  text-decoration: underline;
+}
+
 .toast {
   position: fixed;
   left: 12px;
@@ -925,6 +1077,14 @@ button {
 
 /* ═══════ 2026-10-23：第 1 行动态数据（分段） ═══════ */
 
+/* 2026-11-28：「总」挪到范围按钮左侧，单独成组 —— 不能套 .metrics（那个 flex:1 会把它推开） */
+.metrics-lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .metrics {
   display: flex;
   align-items: center;
@@ -995,23 +1155,64 @@ button {
   font-size: 11px;
   cursor: pointer;
 }
+/* v0.7.35：文件夹排序（面板顶部一排快捷 chip；选中高亮，名称/数量带 ↑↓） */
+.scope-sort-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding: 0 2px 6px;
+}
+.scope-sort-label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.scope-sort-btn {
+  padding: 2px 8px;
+  border: 1px solid #dadce0;
+  border-radius: 10px;
+  background: #fff;
+  color: #3c4043;
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.scope-sort-btn:hover {
+  background: #f1f3f4;
+}
+.scope-sort-btn.on,
+.scope-sort-btn.on:hover {
+  border-color: #6e5df6;
+  background: #e9e7fd;
+  color: #4a37c9;
+  font-weight: 600;
+}
 .folder-row-wrap {
   display: flex;
   align-items: center;
 }
+/* 2026-11-28：文件夹树三角同样放大到约 2 倍（11px → 22px），与筛选页的折叠三角视觉一致 */
 .folder-carets {
-  width: 18px;
-  height: 24px;
+  width: 24px;
+  height: 26px;
   border: none;
   background: transparent;
   color: #5f6368;
   cursor: pointer;
-  font-size: 11px;
+  font-size: 22px;
+  line-height: 1;
   padding: 0;
   flex-shrink: 0;
 }
 .folder-carets.is-empty {
   display: inline-block;
+}
+/* v0.7.42：库根目录（唯一顶层夹）左侧的三条横线按钮 —— 尺寸仍占 24×26，只把居中方式换成 flex */
+.folder-carets.root-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .folder-row-wrap .folder-row {
   flex: 1;
@@ -1541,4 +1742,2043 @@ button {
 }
 .view-switch button.on:hover {
   background: #1a73e8;
+}
+
+/* ═══════ 2026-11-27 v0.4.0：文件夹视图 ═══════ */
+
+.fv-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid #f1f3f4;
+  flex-shrink: 0;
+  min-width: 0;
+}
+.fv-back {
+  flex-shrink: 0;
+}
+.fv-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #3c4043;
+}
+.fv-count {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: #4a37c9;
+  background: #e9e7fd;
+  border-radius: 10px;
+  padding: 1px 8px;
+}
+.fv-scroll {
+  padding-bottom: 12px;
+}
+.fv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px 0;
+  font-size: 12px;
+  color: #5f6368;
+}
+.fv-head b {
+  color: #1f2328;
+}
+.fv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+  gap: 10px;
+  padding: 10px;
+  align-content: start;
+}
+.folder-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 1px solid #e8eaed;
+  border-radius: 8px;
+  background: #fff;
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  transition: box-shadow 0.15s, border-color 0.15s;
+  position: relative;
+}
+.folder-card:hover {
+  border-color: #d7d9dd;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+}
+.folder-card:focus-visible {
+  outline: 2px solid #6e5df6;
+  outline-offset: -2px;
+}
+.fc-cover {
+  display: grid;
+  gap: 1px;
+  aspect-ratio: 4 / 3;
+  background: #eef0f3;
+  overflow: hidden;
+  line-height: 0;
+  position: relative;
+}
+.fc-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  min-height: 0;
+}
+.fc-cover-1 {
+  grid-template-columns: 1fr;
+}
+.fc-cover-2 {
+  grid-template-columns: 1fr 1fr;
+}
+.fc-cover-3 {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+.fc-cover-3 img:first-child {
+  grid-row: span 2;
+}
+.fc-cover-4 {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+.fc-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #9aa0a6;
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 4px;
+  text-align: center;
+}
+.fc-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.fc-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #1f2328;
+}
+.fc-count {
+  flex-shrink: 0;
+  font-size: 11px;
+  line-height: 17px;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: #6e5df6;
+  color: #fff;
+}
+
+/* ═══════ 2026-11-30 v0.7.0：文件夹卡片多选 ═══════ */
+
+/* 选中态用紫框（跟卡片的 focus 色系一致），不用蓝 —— 蓝框在缩略图里已经代表「选中图片」，
+   两个概念混用会让人以为选图片和选文件夹是一回事 */
+.folder-card.is-selected {
+  border-color: #6e5df6;
+  outline: 2px solid #6e5df6;
+  outline-offset: -2px;
+  background: #f7f5ff;
+}
+.folder-card.is-selected .fc-name {
+  font-weight: 600;
+}
+/* 左上角对勾角标：只有选中才出现，避免每张卡都挂一个空框显得脏 */
+.fc-mark {
+  display: none;
+}
+.fc-mark.on {
+  display: block;
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  z-index: 2;
+  width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  background: #6e5df6;
+  color: #fff;
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+/* 「已选 N 个文件夹」旁边的清空按钮：贴着文字，别做成一个大按钮抢视线 */
+.fv-clear {
+  margin-left: 8px;
+  padding: 1px 6px;
+  font-size: 11.5px;
+}
+
+/* ═══════ 2026-11-27 v0.4.0：设置面板 ═══════ */
+
+.win-settings {
+  width: 36px;
+}
+.settings {
+  width: min(560px, 92vw);
+  max-height: 80vh;
+}
+.settings .diag-body {
+  padding: 4px 14px 12px;
+}
+.set-sec {
+  padding: 12px 0;
+  border-bottom: 1px solid #f1f3f4;
+}
+.set-sec:last-child {
+  border-bottom: none;
+}
+.set-title {
+  font-weight: 600;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+}
+.set-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.set-tip {
+  color: #5f6368;
+  font-size: 11.5px;
+  line-height: 1.65;
+  background: #f8f9fa;
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.set-key {
+  font-family: Consolas, monospace;
+  background: #f1f3f4;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: #4a37c9;
+}
+.set-grid {
+  margin: 6px 0 8px;
+}
+
+/* ═══════ 2026-11-27 v0.5.0：右键菜单 / 挑选单 / 打标签 / 看板 / 能力探针 ═══════ */
+
+/* 视图切换里的数量角标（挑选单） */
+.view-switch button .vs-badge {
+  display: inline-block;
+  margin-left: 5px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: #e8f0fe;
+  color: #1a73e8;
+  font-size: 10.5px;
+  line-height: 16px;
+  text-align: center;
+}
+.view-switch button.on .vs-badge {
+  background: rgba(255, 255, 255, 0.28);
+  color: #fff;
+}
+
+/* 挑选单工具条 */
+.pick-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-bottom: 1px solid #e8eaed;
+  background: #fbfcfe;
+  flex-shrink: 0;
+}
+.pick-count {
+  font-size: 12.5px;
+  color: #1f2328;
+}
+.pick-count b {
+  color: #1a73e8;
+  font-size: 13.5px;
+}
+.pick-missing {
+  color: #b06000;
+  font-size: 11.5px;
+}
+.pick-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* 通用对话框（比诊断窗窄） */
+.diag.dialog {
+  width: min(620px, 92vw);
+}
+.diag-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid #e8eaed;
+  background: #fbfcfe;
+}
+.dlg-note {
+  margin-top: 8px;
+  color: #5f6368;
+  font-size: 11.5px;
+  line-height: 1.7;
+  background: #f8f9fa;
+  border-radius: 6px;
+  padding: 7px 9px;
+}
+.dlg-note.warn {
+  color: #9a6400;
+  background: #fef7e0;
+}
+.dlg-note code {
+  font-family: Consolas, monospace;
+  font-size: 11px;
+}
+.dlg-sec {
+  margin-top: 12px;
+}
+.dlg-sec-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5f6368;
+  margin-bottom: 6px;
+}
+.dlg-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.chip-btn {
+  cursor: pointer;
+  border: 1px dashed #dadce0;
+}
+.chip-btn.on {
+  border-style: solid;
+  border-color: #1a73e8;
+  background: #e8f0fe;
+}
+.dlg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 46vh;
+  overflow: auto;
+}
+.dlg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid #e8eaed;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+  text-align: left;
+  font-size: 12.5px;
+}
+.dlg-row:hover:not(:disabled) {
+  border-color: #1a73e8;
+  background: #f5f9ff;
+}
+.dlg-row:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.dlg-row-name {
+  font-weight: 500;
+}
+.dlg-row-count {
+  color: #80868b;
+  font-size: 11.5px;
+}
+
+/* 能力探针 */
+.diag.probe {
+  width: min(760px, 94vw);
+}
+.probe-list {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.probe-row {
+  display: grid;
+  grid-template-columns: 18px 132px 1fr 116px;
+  gap: 8px;
+  align-items: baseline;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #f8f9fa;
+  font-size: 11.5px;
+}
+.probe-row.ok {
+  background: #e6f4ea;
+}
+.probe-row.fail {
+  background: #fce8e6;
+}
+.probe-row.skip {
+  background: #f1f3f4;
+}
+.probe-ico {
+  font-weight: 700;
+}
+.probe-row.ok .probe-ico {
+  color: #137333;
+}
+.probe-row.fail .probe-ico {
+  color: #c5221f;
+}
+.probe-row.skip .probe-ico {
+  color: #80868b;
+}
+.probe-label {
+  font-weight: 600;
+  color: #1f2328;
+}
+.probe-detail {
+  color: #3c4043;
+  word-break: break-all;
+}
+.probe-gate {
+  color: #80868b;
+  font-size: 10.5px;
+  text-align: right;
+}
+
+/* 传输进度浮层 */
+.transfer {
+  position: fixed;
+  left: 50%;
+  bottom: 40px;
+  transform: translateX(-50%);
+  z-index: 10002;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 18px;
+  background: rgba(32, 33, 36, 0.92);
+  color: #fff;
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  max-width: 80vw;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.transfer-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #8ab4f8;
+  animation: tpulse 1s ease-in-out infinite;
+}
+@keyframes tpulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ═══════ 2026-11-28 v0.6.0：打标签面板（与「筛选」页同一套分组/chips） ═══════ */
+
+.diag.dialog.tagdlg {
+  width: min(740px, 94vw);
+  height: min(640px, 88vh);
+}
+.tagdlg-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-bottom: 1px solid #e8eaed;
+  flex-shrink: 0;
+  background: #fbfcfe;
+}
+/* v0.7.7：搜索框兼「新标签名输入」，宽度收到约 6 个字符的感觉（原来是撑满一行的大框） */
+.tagdlg-search {
+  flex: 0 0 132px;
+  min-width: 108px;
+}
+.tagdlg-btns {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-shrink: 0;
+}
+.tagdlg-picked {
+  flex-shrink: 0;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  border-bottom: 1px solid #f1f3f4;
+  background: #fbfcfe;
+}
+
+/* ═══════ 2026-12-01 v0.7.1：标签整理（同名合并 / 冒号改名） ═══════ */
+
+/* 打标签面板顶部的体检提示条：只有真有问题时才出现 */
+.tagdlg-hygiene {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  background: #fef7e0;
+  border-bottom: 1px solid #f6e3b4;
+  font-size: 12px;
+  color: #9a6400;
+}
+.tagdlg-hygiene b {
+  color: #8a4b00;
+}
+.tagdlg-hygiene .btn {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.hyg {
+  width: min(720px, 94vw);
+  max-height: 86vh;
+}
+.hyg-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 14px;
+}
+.hyg-note {
+  font-size: 12px;
+  color: #5f6368;
+  margin-bottom: 10px;
+}
+
+/* v0.7.2：分类筛选（全部 / 只看带冒号 / 只看同名重复） */
+.hyg-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.hyg-tabs button {
+  font: inherit;
+  font-size: 12px;
+  line-height: 24px;
+  padding: 0 10px;
+  border: 1px solid #dadce0;
+  background: #fff;
+  color: #3c4043;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.hyg-tabs button b {
+  font-weight: 600;
+  margin-left: 3px;
+  color: #5f6368;
+}
+.hyg-tabs button:hover {
+  background: #f1f3f4;
+}
+.hyg-tabs button.on {
+  background: #e8f0fe;
+  border-color: #1a73e8;
+  color: #1a73e8;
+}
+.hyg-tabs button.on b {
+  color: #1a73e8;
+}
+
+/* v0.7.2：结算页的「待删旧标签」清单 —— 红=该删的旧名字，绿=新的规范名 */
+.hyg-todo {
+  margin: 0 0 12px;
+  padding: 10px 12px 10px 30px;
+  background: #fef7e0;
+  border: 1px solid #f9d27c;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: #3c4043;
+  max-height: 220px;
+  overflow: auto;
+}
+.hyg-todo li {
+  padding: 2px 0;
+  word-break: break-all;
+}
+.hyg-todo s {
+  color: #b3261e;
+}
+.hyg-todo b {
+  color: #137333;
+}
+.hyg-done-ops {
+  display: flex;
+  gap: 8px;
+}
+.hyg-dupnote {
+  margin-left: 6px;
+  color: #5f6368;
+  font-size: 12px;
+}
+.hyg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: #e8eaed;
+  border: 1px solid #e8eaed;
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+.hyg-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: #fff;
+  font-size: 12.5px;
+  min-width: 0;
+}
+.hyg-kind {
+  flex-shrink: 0;
+  font-size: 11px;
+  line-height: 17px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: #f1f3f4;
+  color: #5f6368;
+}
+.hyg-kind.colon {
+  background: #e9e7fd;
+  color: #4a37c9;
+}
+.hyg-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #3c4043;
+}
+.hyg-name b {
+  color: #1f2328;
+}
+.hyg-arrow {
+  margin: 0 7px;
+  color: #9aa0a6;
+}
+.hyg-new {
+  margin-left: 6px;
+  font-size: 10.5px;
+  line-height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: #6e5df6;
+  color: #fff;
+}
+/* 同名重复时会「珠宝 → 珠宝」，标一下哪个是保留者，免得看着像没变化 */
+.hyg-keep {
+  margin-left: 6px;
+  font-size: 10.5px;
+  line-height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: #e6f4ea;
+  color: #137333;
+}
+.hyg-count {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: #5f6368;
+}
+/* v0.7.10：目标组 badge —— 合并后会落到哪个组，直接写出来 */
+.hyg-group {
+  margin-left: 6px;
+  font-size: 10.5px;
+  line-height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: #f1f3f4;
+  color: #5f6368;
+}
+.hyg-warn {
+  background: #fef7e0;
+  border: 1px solid #f6e3b4;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #7a5200;
+}
+/* 只有标题是块级；li 里的 <b> 必须保持行内，否则会把句子拆成好几行（2026-12-01 截图已踩） */
+.hyg-warn-title {
+  display: block;
+  margin-bottom: 4px;
+  color: #8a4b00;
+  font-weight: 600;
+}
+.hyg-warn b {
+  color: #8a4b00;
+}
+.hyg-warn ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.hyg-warn li + li {
+  margin-top: 3px;
+}
+.hyg-confirm {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: #fce8e6;
+  border: 1px solid #f6c7c1;
+  color: #a5271a;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.btn-danger {
+  background: #d93025;
+  border: 1px solid #d93025;
+  color: #fff;
+  border-radius: 6px;
+  padding: 6px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.btn-danger:hover {
+  background: #b3271e;
+}
+.btn-danger:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.tagdlg-picked-label {
+  color: #5f6368;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.tagdlg-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.tagdlg-body .list {
+  padding: 4px 14px 12px;
+}
+.tagdlg-x {
+  margin-left: 5px;
+  opacity: 0.8;
+}
+.tagdlg-fresh {
+  margin-left: 4px;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 9.5px;
+  background: rgba(255, 255, 255, 0.3);
+}
+/* v0.7.9：多选时"只有部分图有"的标签角标（挂在紫底 chip 上，所以用白底紫字） */
+.tagdlg-part {
+  margin-left: 4px;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 1.4;
+  background: #fff;
+  color: #5b4bd6;
+  font-weight: 600;
+}
+/* 结算语里的「移除 N 个」要显眼 —— 这是不可撤销的动作，别让它混在灰字里 */
+.tagdlg-minus {
+  color: #d93025;
+  font-weight: 600;
+}
+.tagdlg-warn {
+  margin-left: 4px;
+  color: #9aa0a6;
+}
+
+/* ══════════ v0.7.3：挑选单红方块 / 已删变灰 ══════════ */
+
+/*
+ * 左下角红方块 = 「这张在挑选单里」。
+ * 和左上角那套标记是两个维度，不要合并：
+ *   · 左上角蓝圆角数字（.pick-badge）= 这次选中的第几张，改选择就变，临时的；
+ *   · 左下角红方块（.pick-dot）      = 在挑选单里，持久，清空挑选单才消失。
+ * 之所以放左下角：左上角已被序号占着，右下角有「视频」角标，只有左下是空的。
+ */
+.pick-dot {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  z-index: 3;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: #e5342b;
+  /* 白描边 + 投影：图的底色再浅再乱，这个方块都能立起来 */
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 1px 3px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+/* 文件夹卡片：夹内只有「部分」图在挑选单里 → 半透明，和「全部在里面」区分开 */
+.pick-dot.part {
+  /* 「部分在里面」用**红色空心框**表示，而不是半透明：
+     半透明叠在浅色图上会变粉、看着像掉色；空心框一样是红方块，但一眼能分出"全在里面"和"只进了一部分" */
+  background: #e5342b;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.82);
+}
+.pick-dot.part::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.92);
+}
+/* 文件夹卡片底部有一行名称，方块抬到封面上，别压住夹名 */
+.folder-card .pick-dot {
+  bottom: 36px;
+}
+
+/*
+ * 已移入回收站、还没刷新 → 整格灰度压暗。
+ * 用 filter 而不是 opacity：opacity 会把上面那个「已删」角标一起淡掉，反而看不清。
+ */
+.grid-cell.is-trashed {
+  background: #3c4043;
+}
+.grid-cell.is-trashed .grid-img,
+.grid-cell.is-trashed .grid-ph {
+  filter: grayscale(1) brightness(0.45);
+}
+.grid-cell.is-trashed .pick-badge {
+  opacity: 0.5;
+}
+
+/* 右上角「已删」标：左上被序号占、右下有视频角标、左下被红方块占 */
+.grid-dead {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 3;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 10px;
+  line-height: 16px;
+  pointer-events: none;
+}
+
+/* v0.7.4：查看器顶部「已移入回收站」标 —— 查看器是深色底，用红底白字才认得出 */
+.viewer-meta.viewer-trashed {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #e5342b;
+  color: #fff;
+  font-weight: 600;
+}
+
+/* ═══════ 2026-12-03 v0.7.7：标签排序方案 / 最近使用标签 ═══════ */
+
+/* 最近使用：筛选页与打标签面板共用，永远在标签显示区第 1 行 */
+.recent-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px 6px 8px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: #eef3ff;
+  border: 1px solid #dbe4fb;
+}
+.recent-row .tags {
+  /* 覆盖 .tags 的 32px 左缩进：这一行不是组内标签，不该跟组名对齐 */
+  padding: 0;
+  flex: 1;
+  min-width: 0;
+}
+.recent-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #3f5aa6;
+  flex-shrink: 0;
+  padding-left: 2px;
+}
+
+/* 方案 chip：工具栏（筛选页第 2 行）与打标签面板第 1 行都用 */
+.sort-presets {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.toolbar-presets {
+  padding-left: 2px;
+}
+.sort-chip {
+  padding: 2px 9px;
+  border: 1px solid #dadce0;
+  border-radius: 11px;
+  background: #fff;
+  color: #5f6368;
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sort-chip:hover {
+  border-color: #c3c7cc;
+  color: #3c4043;
+}
+.sort-chip.on {
+  background: #e8f0fe;
+  border-color: #8ab4f8;
+  color: #1a56c4;
+  font-weight: 600;
+}
+
+/* 设置面板里手动排序的列表 */
+.set-sort-name {
+  width: 128px;
+  flex: 0 0 auto;
+}
+.sort-manual {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid #e8eaed;
+  border-radius: 8px;
+  padding: 6px;
+  margin: 6px 0 8px;
+  background: #fbfcfe;
+}
+.sort-manual-g + .sort-manual-g {
+  border-top: 1px solid #f1f3f4;
+}
+.sort-manual-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  min-height: 24px;
+}
+.sort-manual-name {
+  font-size: 12px;
+  font-weight: 600;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sort-manual-row .mv {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #dadce0;
+  border-radius: 5px;
+  background: #fff;
+  color: #3c4043;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.sort-manual-row .mv:disabled {
+  color: #c9ccd0;
+  cursor: default;
+}
+.mv-toggle {
+  padding: 2px 8px;
+  border: 1px solid #dadce0;
+  border-radius: 5px;
+  background: #fff;
+  color: #5f6368;
+  font-size: 11px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.mv-toggle:disabled {
+  color: #c9ccd0;
+  cursor: default;
+}
+.sort-manual-tags {
+  padding: 2px 0 6px 14px;
+  border-left: 2px solid #e8eaed;
+  margin-left: 6px;
+}
+.sort-manual-tname {
+  font-size: 11.5px;
+  color: #3c4043;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sort-manual-tag {
+  min-height: 22px;
+  padding: 1px 4px;
+}
+
+/* ═══════ 2026-12-03 v0.7.8：单图查看器右侧「文件信息」 ═══════ */
+
+/* 中间区：左看图、右面板（面板为空时这一层只是多包一层 flex，不影响原布局） */
+.viewer-main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+}
+.viewer-main .viewer-body {
+  /* 宽度交给 flex，但禁止内容把它撑出容器 */
+  min-width: 0;
+}
+
+.vinfo {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  min-height: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  background: #16181a;
+  color: #e8eaed;
+  font-size: 12px;
+}
+
+/* 拖宽把手：贴在面板左边缘，6px 够抓 */
+.vinfo-grip {
+  position: absolute;
+  left: -3px;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  z-index: 2;
+  touch-action: none;
+}
+.vinfo-grip:hover {
+  background: rgba(138, 180, 248, 0.28);
+}
+
+.vinfo-scroll {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px 12px 16px;
+  /* v0.7.18：改成竖排 flex —— 前 4 段按内容长，第 5 段靠 margin-top:auto 沉底 */
+  display: flex;
+  flex-direction: column;
+}
+
+.vinfo-sec {
+  /* 竖排 flex 里默认 flex-shrink:1，内容一多各段会被压扁 → 锁住，长了就整体滚 */
+  flex: 0 0 auto;
+  padding: 9px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.vinfo-sec:last-child {
+  border-bottom: none;
+}
+.vinfo-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #9aa0a6;
+  margin-bottom: 5px;
+}
+.vinfo-dim {
+  color: #80868b;
+  font-size: 11.5px;
+  font-weight: 400;
+}
+.vinfo-count {
+  margin-left: 5px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: rgba(138, 180, 248, 0.2);
+  color: #8ab4f8;
+  font-size: 10.5px;
+}
+
+.vinfo-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e8eaed;
+  font-size: 12px;
+  font-family: inherit;
+  outline: none;
+}
+.vinfo-input::placeholder {
+  color: #6b7075;
+}
+.vinfo-input:focus {
+  border-color: #8ab4f8;
+  background: rgba(138, 180, 248, 0.08);
+}
+.vinfo-name {
+  font-weight: 500;
+  /* v0.7.18：单行 input → 多行框。行高写死 18px，是给 JS 量高度用的基准（见 ViewerInfo.tsx 的 grow） */
+  line-height: 18px;
+  resize: none;
+  /* 长名字没有空格也要能折行，不然会横着顶出去 */
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.vinfo-desc {
+  /* v0.7.18：原来是 min-height:88px + 固定高（内容多了就在框里折着）。
+     现在高度由 JS 按内容算（下限 3 行 / 上限 240px），CSS 这边只留"能自己滚"的底线。 */
+  min-height: 66px;
+  line-height: 18px;
+  resize: none;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.vinfo-sec-desc {
+  padding-bottom: 12px;
+  /* 分隔线交给下一段的 border-top —— 这样基本信息沉底时线是跟着它走的，不会孤零零飘在中间 */
+  border-bottom: none;
+}
+
+/* 第 5 段「基本信息」：内容少时 margin-top:auto 把整段推到面板最底部；
+   内容多到装不下时 auto 自动变 0，跟着一起往下排、一起滚。 */
+.vinfo-sec-kv {
+  margin-top: auto;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+/* 所在文件夹：可点时是按钮（有一条"进入 ›"的提示），不可点时是静态文字 */
+.vinfo-folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border: 1px solid rgba(138, 180, 248, 0.32);
+  border-radius: 6px;
+  background: rgba(138, 180, 248, 0.1);
+  color: #d2e3fc;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+.vinfo-folder:hover {
+  background: rgba(138, 180, 248, 0.2);
+}
+.vinfo-folder.is-static {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: #bdc1c6;
+  cursor: default;
+}
+.vinfo-folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vinfo-folder-go {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: #8ab4f8;
+}
+.vinfo-path {
+  margin-top: 4px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #80868b;
+  word-break: break-all;
+}
+
+/* 标签 chip：右侧 × 一步移除 */
+.vinfo-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.vinfo-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 3px 1px 8px;
+  border: 1px solid rgba(138, 180, 248, 0.35);
+  border-radius: 10px;
+  background: rgba(138, 180, 248, 0.16);
+  color: #d2e3fc;
+  font-size: 11.5px;
+}
+.vinfo-tag-x {
+  width: 15px;
+  height: 15px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #9aa0a6;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+.vinfo-tag-x:hover {
+  background: rgba(234, 67, 53, 0.22);
+  color: #f28b82;
+}
+
+/* 基本信息：两列（字段名 / 值） */
+.vinfo-kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 10px;
+  margin: 0;
+  font-size: 11.5px;
+}
+.vinfo-kv dt {
+  color: #9aa0a6;
+  white-space: nowrap;
+}
+.vinfo-kv dd {
+  margin: 0;
+  color: #e8eaed;
+  word-break: break-all;
+}
+.vinfo-source {
+  font-size: 10.5px;
+  color: #bdc1c6 !important;
+  line-height: 1.5;
+}
+
+/* 设置面板里那一条开关，单独给点间距 */
+.set-check {
+  margin-bottom: 6px;
+}
+
+/* ── 设置面板：标签整理逐条清单（v0.7.10） ──
+   以前只写「N 处可整理」，用户看不出是哪几个标签被判成重复。
+   清单限高滚动，避免标签多时把设置面板撑到几屏。 */
+.set-hyg-list {
+  list-style: none;
+  margin: 6px 0 8px;
+  padding: 6px 8px;
+  max-height: 168px;
+  overflow-y: auto;
+  background: #fbfaff;
+  border: 1px solid #e8e5fb;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.set-hyg-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #3c4043;
+  min-width: 0;
+}
+.set-hyg-from {
+  color: #9aa0a6;
+  text-decoration: line-through;
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.set-hyg-arrow {
+  color: #bdc1c6;
+  flex: none;
+}
+.set-hyg-to {
+  color: #5b4bd6;
+  font-weight: 600;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.set-hyg-new {
+  flex: none;
+  font-size: 10px;
+  line-height: 1.4;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: #eef1fe;
+  color: #3b5bdb;
+  font-weight: 600;
+}
+.set-hyg-group {
+  flex: none;
+  font-size: 10.5px;
+  color: #5f6368;
+  background: #f1f3f4;
+  border-radius: 3px;
+  padding: 0 4px;
+}
+.set-hyg-count {
+  flex: none;
+  margin-left: auto;
+  font-size: 10.5px;
+  color: #9aa0a6;
+  font-variant-numeric: tabular-nums;
+}
+
+/* v0.7.10：结算页里的"为什么跳过/失败"清单 */
+.hyg-reasons {
+  margin: 6px 0 8px;
+  padding: 6px 8px 6px 22px;
+  background: #fef7e0;
+  border: 1px solid #feefc3;
+  border-radius: 6px;
+  color: #7a5b00;
+  font-size: 11.5px;
+  line-height: 1.6;
+  max-height: 120px;
+  overflow-y: auto;
+}
+.hyg-reasons li {
+  margin: 0;
+}
+
+/* v0.7.11：打标签面板底部的快捷键提示（Esc 正下方那个键＝应用） */
+.tagdlg-keys {
+  flex: none;
+  margin-left: 10px;
+  font-size: 11px;
+  color: #9aa0a6;
+  white-space: nowrap;
+  cursor: help;
+}
+.tagdlg-keys kbd {
+  display: inline-block;
+  min-width: 16px;
+  padding: 0 4px;
+  margin: 0 1px;
+  border: 1px solid #dadce0;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: #fff;
+  color: #5f6368;
+  font-family: Consolas, monospace;
+  font-size: 10.5px;
+  line-height: 15px;
+  text-align: center;
+}
+
+/* ═══════════ v0.7.22：看板命令面板（照主程序那个截图） ═══════════
+ * 结构：搜索行 ／ 左「最近」+ 右「全部」两栏 ／ 底部键位提示 + 新建入口。
+ * 高度按"能显示 15 行"定：行高 ~38px × 15 ≈ 570，加上列标题就是 600。
+ * 用户原话「主程序右键菜单弹出的面板有 15 个显示高度」—— 这里对齐的就是这个数。
+ */
+.bpanel {
+  width: min(760px, 94vw);
+  max-height: min(88vh, 800px);
+}
+.bp-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid #eceef0;
+  flex-shrink: 0;
+}
+.bp-search {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 17px;
+  line-height: 24px;
+  color: #3c4043;
+  font-family: inherit;
+}
+.bp-search::placeholder {
+  color: #9aa0a6;
+}
+.bp-target {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  color: #5f6368;
+  background: #f1f3f4;
+  border-radius: 10px;
+  padding: 2px 8px;
+}
+.bp-body {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  /* 15 行 × 36px = 540（列表区实测高度），加上列标题与内边距正好 587 —— 
+     特意让最后一行**切在行边界**上：600 那版会把第 16 行露半个，看着像排坏了。 */
+  height: min(587px, calc(88vh - 104px));
+  min-height: 240px;
+  overflow: hidden;
+}
+.bp-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 10px 8px 8px;
+}
+.bp-recent {
+  border-right: 1px solid #eceef0;
+  background: #fcfcfd;
+}
+.bp-col-title {
+  flex-shrink: 0;
+  padding: 2px 8px 8px;
+  font-size: 12.5px;
+  color: #80868b;
+}
+.bp-n {
+  margin-left: 6px;
+  color: #b0b4b8;
+  font-size: 11.5px;
+}
+.bp-list,
+.bp-recent-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bp-row,
+.bp-recent-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 13.5px;
+  line-height: 20px;
+  color: #3c4043;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+.bp-row:hover:not(:disabled),
+.bp-recent-row:hover:not(:disabled) {
+  background: #f4f5f6;
+}
+/* 选中态照截图：浅灰底，不用紫 —— 面板里"蓝/紫"留给真正的主按钮 */
+.bp-row.on {
+  background: #eceef0;
+}
+.bp-row:disabled,
+.bp-recent-row:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.bp-ico {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+.bp-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bp-num,
+.bp-when {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  color: #9aa0a6;
+}
+.bp-empty {
+  padding: 10px 8px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #9aa0a6;
+}
+.bp-new {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 16px 14px;
+}
+.bp-new-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+.bp-foot {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-top: 1px solid #eceef0;
+  background: #fafbfc;
+  font-size: 11.5px;
+  color: #80868b;
+}
+.bp-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.bp-keys kbd {
+  font-family: inherit;
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 3px 5px;
+  border: 1px solid #dadce0;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: #fff;
+  color: #5f6368;
+}
+.bp-newbtn {
+  flex: 0 0 auto;
+}
+/* ═══════ 2026-12-13 v0.7.26：查看器 Ctrl+滚轮放大 ═══════
+   倍率胶囊：只在放大时出现，点它回到"适应窗口"（与双击图片同效）。
+   颜色跟查看器顶栏（深色）走，不用工具栏那套浅色 .btn。 */
+.viewer-zoom {
+  flex: 0 0 auto;
+  padding: 2px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 11.5px;
+  line-height: 18px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.viewer-zoom:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+/* 放大后拖图：别让浏览器把它当成"拖拽图片/选中文字" */
+.viewer-body .viewer-media {
+  will-change: transform;
+}
+
+/* ═══════ 2026-12-13 v0.7.27：范围面板「固定到窗口左侧」 ═══════ */
+
+/*
+ * 布局思路（为什么是"挤压"不是"盖住"）：
+ *   常驻时窗口结构变成 [顶栏] / [左侧面板][主体] / [页脚]。
+ *   面板本身用 fixed 钉在左边一竖条（top 从顶栏下沿到底），
+ *   主体和页脚各自 padding-left 让出这条宽度 —— 内容所以变窄、但一点不被遮。
+ *   宽度由 App 用 inline style 写到 .app 上的 --scope-pin-w（拖右边缘后记住）。
+ */
+
+/* 主体外层：只为了有个地方放让位的内边距，不影响各视图自己的 flex:1 */
+.work {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app.has-scope-pin .work {
+  padding-left: var(--scope-pin-w, 360px);
+}
+
+/* 第 2 行工具栏也要让 —— 它和主体一样是从头顶贯穿到右边的整条（右侧 padding 保持原来的 10px） */
+.app.has-scope-pin > .toolbar {
+  padding-left: calc(var(--scope-pin-w, 360px) + 10px);
+}
+
+/* 页脚也躲开这条竖带，否则左边一截被面板压住 */
+.app.has-scope-pin .footer {
+  padding-left: calc(var(--scope-pin-w, 360px) + 10px);
+}
+
+/* 全屏看图：左边界让出面板宽度 —— 这就是"挤压"。不让位的话面板会被它整个盖住，
+   因为 .viewer 是 inset:0 / z-index 9999。 */
+.app.has-scope-pin .viewer {
+  left: var(--scope-pin-w, 360px);
+}
+
+/* 常驻时顶栏那两枚按钮不渲染，.scope 自然宽 0；这里只是把它的拖拽区去掉，
+   防止顶栏的 -webkit-app-region: drag 顺着 DOM 子树影响下面那块面板 */
+.scope.is-pinned {
+  width: 0;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+
+/* 面板：从"下面弹出的浮层"改成"左侧常驻一竖条" */
+.scope-panel.is-pinned {
+  position: fixed;
+  left: 0;
+  /* 顶栏高度固定 43px、且不换行（同一常量见 .scope-panel 那条注释里算的 42+8） */
+  top: 43px;
+  bottom: 0;
+  /* 高度改由 top+bottom 撑满；下拉那条 calc(100vh - 50px) 必须清掉 */
+  height: auto;
+  border: none;
+  border-right: 1px solid #dadce0;
+  border-radius: 0;
+  box-shadow: 2px 0 10px rgba(60, 64, 67, 0.08);
+  -webkit-app-region: no-drag;
+}
+
+/* 拖宽把手：贴在面板右边缘 */
+.scope-grip {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 7px;
+  z-index: 6;
+  cursor: col-resize;
+  -webkit-app-region: no-drag;
+}
+.scope-grip:hover {
+  background: rgba(110, 93, 246, 0.16);
+}
+
+/* 设置里那一行四个复选框：总开关关掉时整行置灰 */
+.set-pin-views.is-off {
+  opacity: 0.5;
+}
+.set-pin-views .check {
+  white-space: nowrap;
+}
+
+/* ═══════ v0.7.39：多挑选单（视图切换 chip + 设置里管理） ═══════ */
+.pick-lists {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 10px 6px;
+  flex-shrink: 0;
+}
+.pick-list-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 250px;
+  padding: 2px 8px 2px 6px;
+  border: 1px solid #dadce0;
+  border-radius: 12px;
+  background: #fff;
+  color: #3c4043;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.pick-list-chip:hover {
+  background: #f1f3f4;
+}
+.pick-list-chip.is-shown {
+  border-color: #c9c3fb;
+}
+.pick-list-chip.on,
+.pick-list-chip.on:hover {
+  border-color: #6e5df6;
+  background: #e9e7fd;
+  color: #4a37c9;
+  font-weight: 600;
+}
+/* v0.7.45：左侧小方框 = 是否并排显示；右侧名称按钮 = 只看这一单并设为当前 */
+.pick-list-show {
+  margin: 0;
+  flex-shrink: 0;
+  cursor: pointer;
+  accent-color: #6e5df6;
+}
+.pick-list-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 1px 2px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.pick-list-switch:hover {
+  text-decoration: underline;
+}
+.pick-list-key {
+  flex-shrink: 0;
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 3px;
+  border-radius: 3px;
+  background: #f1f3f4;
+  color: #80868b;
+  font-weight: 500;
+}
+.pick-list-chip.on .pick-list-key {
+  background: #dcd7fb;
+  color: #4a37c9;
+}
+.pick-list-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pick-list-n {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: #80868b;
+}
+.pick-list-chip.on .pick-list-n {
+  color: #4a37c9;
+}
+.pick-cur-name {
+  font-weight: 600;
+}
+/* v0.7.45：并排显示多个挑选单（勾选的展示；每行最多 2 块，窄窗自动 1 列；每块独立滚动） */
+.pick-parallel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(300px, 1fr);
+  gap: 8px;
+  padding: 4px 8px 8px;
+}
+.pick-parallel.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pick-pane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #e8eaed;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+.pick-pane.is-current {
+  border-color: #c9c3fb;
+}
+.pick-pane > .pick {
+  flex: 1;
+  min-height: 0;
+}
+.pick-empty,
+.pick-parallel-empty {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  color: #5f6368;
+  overflow: auto;
+}
+@media (max-width: 900px) {
+  .pick-parallel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.set-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.set-pick-row .pick-name-input {
+  flex: 1 1 150px;
+  min-width: 110px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+  height: 28px;
+}
+.pick-n {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.set-pick-current {
+  flex-shrink: 0;
+  padding: 2px 9px;
+  border-radius: 10px;
+  background: #e9e7fd;
+  color: #4a37c9;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* ═══════ v0.7.46：错误兜底（不再整窗白屏） ═══════
+   卡片整页覆盖只在「渲染层崩了 / 首次全局报错」时用；is-overlay = 叠在还活着的界面上面 */
+.err-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow: auto;
+}
+.err-screen.is-overlay {
+  background: rgba(255, 255, 255, 0.94);
+}
+.err-card {
+  width: min(680px, 100%);
+  border: 1px solid #e0e3e7;
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.14);
+  padding: 20px 22px;
+  background: #fff;
+  color: #202124;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: left;
+}
+.err-title {
+  margin: 0 0 10px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.err-msg {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fdecea;
+  color: #a50e0e;
+  font-family: ui-monospace, Consolas, Menlo, monospace;
+  font-size: 12.5px;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+.err-meta {
+  margin: 0 0 10px;
+  color: #5f6368;
+  font-size: 12px;
+}
+.err-detail {
+  margin: 0 0 14px;
+}
+.err-detail summary {
+  cursor: pointer;
+  color: #1a73e8;
+  font-size: 12px;
+  user-select: none;
+}
+.err-detail pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  max-height: 220px;
+  overflow: auto;
+  background: #f1f3f4;
+  border-radius: 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.err-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.err-chip {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 99998;
+  max-width: 70vw;
+  padding: 6px 10px;
+  border: 1px solid #f0c9c9;
+  border-radius: 8px;
+  background: #fff5f5;
+  color: #a50e0e;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+}
+
+/* ═══════ v0.7.47：范围面板重排（排序并进第 1 行 / 全选挪到搜索框后 / 第 4 行一行） ═══════ */
+.scope-head-row {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.scope-head-row .scope-panel-head {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.scope-sort-row.scope-sort-inline {
+  padding: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.scope-sort-inline .scope-sort-btn {
+  padding: 2px 7px;
+}
+.scope-search-row {
+  flex-wrap: nowrap;
+}
+.scope-all-check {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 11.5px;
+}
+.scope-bulk-row {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.scope-bulk-row .scope-quick-btn {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
+.scope-bulk-row .btn-ghost {
+  flex: 0 0 auto;
+}
+.scope-selcount {
+  display: inline-block;
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ═══════ v0.7.48：排除模式（反选结果：全库 − 排除的文件夹） ═══════ */
+.folder-row-wrap.is-excl .folder-row {
+  color: #9aa0a6;
+}
+.folder-row-wrap.is-excl .folder-name {
+  text-decoration: line-through;
+  text-decoration-color: #d93025;
+}
+.folder-excl-tag {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #fdecea;
+  color: #a50e0e;
+  font-size: 10px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+/* ═══════ v0.7.49：文件夹行命中数 / 只看有命中 / 收藏置顶 ═══════ */
+.folder-row-wrap .folder-row {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+.folder-stat {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: #80868b;
+  white-space: nowrap;
+}
+.folder-hit {
+  color: #3c4043;
+  font-weight: 600;
+}
+.folder-hit.is-zero {
+  color: #c1c4c8;
+  font-weight: 400;
+}
+.folder-sep {
+  color: #c1c4c8;
+}
+.folder-pin {
+  flex: 0 0 auto;
+  margin: 0 2px 0 0;
+  padding: 2px 4px;
+  border: none;
+  background: transparent;
+  color: #dadce0;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.folder-pin:hover {
+  color: #f9ab00;
+}
+.folder-pin.on {
+  color: #f9ab00;
+}
+.folder-pins {
+  padding: 2px 0 0;
+  margin-bottom: 2px;
+  background: #fffcf2;
+  border-radius: 4px;
+}
+.folder-pins-sep {
+  height: 1px;
+  margin: 4px 8px 4px;
+  background: #e8eaed;
+}
+.scope-hit-only {
+  flex: 0 0 auto;
+  gap: 3px;
+  padding: 0 2px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.scope-hit-only input {
+  margin: 0;
 }
