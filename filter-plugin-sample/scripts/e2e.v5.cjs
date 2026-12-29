@@ -261,6 +261,8 @@ function preloadScript(data) {
       return null;
     },
     'library.entries.reveal': (p) => { window.__revealed = (window.__revealed || []).concat([p.id]); return null; },
+    // v0.7.57：「用默认程序打开」—— 记录喂给 shell.openExternal 的 URL
+    'shell.openExternal': (p) => { window.__openedExternal = (window.__openedExternal || []).concat([String(p && p.url)]); return null; },
     'library.entries.getPath': (p) => {
       const e = DATA.entries.find((x) => x.id === p.id);
       const f = e ? DATA.folders.find((x) => x.id === e.parentId) : null;
@@ -1523,11 +1525,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const flatTop = (arr, n) => arr.filter((x) => x !== '---').slice(0, n)
   ok('右键确实弹出了菜单（宿主收到 menu.open）', m.length > 0, m.slice(0, 3).join(' / '))
   eq(
-    '最常用 4 项在顶部（打开看图 / 资源管理器 / 复制路径 / 复制图片）',
-    flatTop(m, 4).join('|'),
-    '打开看图|在资源管理器中显示|复制路径|复制图片到剪贴板',
+    '最常用 5 项在顶部（打开看图 / 资源管理器 / 用默认程序打开 / 复制路径 / 复制图片）',
+    flatTop(m, 5).join('|'),
+    '打开看图|在资源管理器中显示|用默认程序打开|复制路径|复制图片到剪贴板',
   )
-  ok('前 4 项与后面有分隔线', m[4] === '---', JSON.stringify(m.slice(0, 6)))
+  ok('前 5 项与后面有分隔线', m[5] === '---', JSON.stringify(m.slice(0, 7)))
   const joined = m.join('|')
   ok(
     '包含：对比 / 挑选单 / 加入看板 / 打标签 / 仅筛选此文件夹 / 专注此文件夹',
@@ -9093,10 +9095,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const n2_63 = await chips63()
   const st2_63 = await sort63()
   const p1_63 = (st2_63.presets || []).find((x) => x.id === 'p1')
+  const p2_63 = (st2_63.presets || []).find((x) => x.id === 'p2')
   ok(
-    '63d 再点一次「名称」→ 原地切成 名称↓（chip 文字变 名称↓、data-dir=desc，p1.dir=desc；不新增方案）',
-    n2_63[1].on === true && n2_63[1].t === '名称↓' && n2_63[1].dir === 'desc' && Boolean(p1_63) && p1_63.dir === 'desc' && n2_63.length === 3 && (st2_63.presets || []).length === 5,
-    JSON.stringify({ chip: n2_63[1], p1: p1_63 && p1_63.dir, pres: (st2_63.presets || []).length }),
+    '63d 再点一次「名称」→ 切到 名称倒序 那个方案（activeId=p2、chip 变 名称↓；p1.dir 仍是 asc 不被改坏）',
+    n2_63[1].on === true && n2_63[1].t === '名称↓' && n2_63[1].dir === 'desc' && st2_63.activeId === 'p2' &&
+      Boolean(p1_63) && p1_63.dir === 'asc' && Boolean(p2_63) && p2_63.dir === 'desc' && n2_63.length === 3 && (st2_63.presets || []).length === 5,
+    JSON.stringify({ chip: n2_63[1], active: st2_63.activeId, p1: p1_63 && p1_63.dir, p2: p2_63 && p2_63.dir, pres: (st2_63.presets || []).length }),
   )
   await page.locator('.toolbar .sort-presets .sort-chip[data-sort-key="count"]').click()
   await wait(350)
@@ -9106,11 +9110,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const c2_63 = await chips63()
   const st3_63 = await sort63()
   const p3_63 = (st3_63.presets || []).find((x) => x.id === 'p3')
+  const p4_63 = (st3_63.presets || []).find((x) => x.id === 'p4')
   ok(
-    '63d 点「数量」：先启用 数量↑（p3），再点一下切 数量↓（p3.dir=desc）；顶部始终只 3 个 chip',
+    '63d 点「数量」：先启用 数量顺序（p3），再点一下切到 数量倒序（p4，p3.dir 仍 asc）；顶部始终只 3 个 chip',
     c1_63[2].on === true && c1_63[2].t === '数量↑' && c1_63.length === 3 &&
-      c2_63[2].on === true && c2_63[2].t === '数量↓' && Boolean(p3_63) && p3_63.dir === 'desc',
-    JSON.stringify({ c1: c1_63[2], c2: c2_63[2], p3: p3_63 && p3_63.dir }),
+      c2_63[2].on === true && c2_63[2].t === '数量↓' && Boolean(p3_63) && p3_63.dir === 'asc' &&
+      Boolean(p4_63) && p4_63.dir === 'desc' && st3_63.activeId === 'p4',
+    JSON.stringify({ c1: c1_63[2], c2: c2_63[2], active: st3_63.activeId, p3: p3_63 && p3_63.dir, p4: p4_63 && p4_63.dir }),
   )
   await page.locator('.toolbar .sort-presets .sort-chip', { hasText: '默认' }).click()
   await wait(300)
@@ -9429,6 +9435,157 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   })
   if ((await page.locator('.scope-panel').count()) > 0) await page.keyboard.press('Escape')
   await wait(200)
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 66. v0.7.57：打标签面板排序 chip 合并（与筛选页同一套）/ 「名称倒序」修复 / 右键「用默认程序打开」
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 66. v0.7.57（打标签面板合并排序 chip / 名称倒序修复 / 用默认程序打开） ==')
+  const presets66 = {
+    activeId: 'default',
+    presets: [
+      { id: 'default', name: '默认', key: 'order', dir: 'asc', groupOrder: [], tagOrder: {}, builtin: true },
+      { id: 'p1', name: '名称顺序', key: 'name', dir: 'asc', groupOrder: [], tagOrder: {} },
+      { id: 'p2', name: '名称倒序', key: 'name', dir: 'desc', groupOrder: [], tagOrder: {} },
+      { id: 'p3', name: '数量顺序', key: 'count', dir: 'asc', groupOrder: [], tagOrder: {} },
+      { id: 'p4', name: '数量倒序', key: 'count', dir: 'desc', groupOrder: [], tagOrder: {} },
+    ],
+  }
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await page.evaluate((ts) => {
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith('__pc_store__:')) localStorage.removeItem(k)
+    }
+    localStorage.removeItem('__f44_folders')
+    localStorage.setItem('__pc_store__:settings', JSON.stringify({ tagSort: ts, startView: 'filter' }))
+  }, presets66)
+  await page.reload({ waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(800)
+  await page.getByRole('button', { name: '扫描', exact: true }).click()
+  await page.waitForFunction(() => /扫描完成|缓存已保存|缓存保存失败/.test(document.body.innerText), null, { timeout: 20000 })
+  await wait(800)
+  const st66 = async () => JSON.parse((await page.evaluate(() => window.__readKey('settings'))) || '{}').tagSort
+  /* 进看图 → 选第一张 → 按 t 打开打标签面板 */
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(600)
+  await page.locator('.grid-cell').nth(0).click()
+  await wait(200)
+  await page.keyboard.press('t')
+  await page.waitForSelector('.dialog.tagdlg', { timeout: 8000 })
+  await wait(450)
+  const dlChips66 = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.dialog.tagdlg .tagdlg-presets .sort-chip')].map((b) => ({
+        t: (b.innerText || '').trim(),
+        on: b.classList.contains('on'),
+        key: b.getAttribute('data-sort-key'),
+        dir: b.getAttribute('data-dir'),
+      })),
+    )
+  const dlGroups66 = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.dialog.tagdlg .list .group')].map((g) =>
+        ((g.querySelector('.group-name') || {}).textContent || '').trim(),
+      ),
+    )
+  const init66 = await dlChips66()
+  ok(
+    '66a 打标签面板顶部 chip 也合并：默认 | 名称↑ | 数量↑（不再是平铺 5 个）',
+    init66.length === 3 && init66[0].t === '默认' && init66[0].on === true &&
+      init66[1].t === '名称↑' && init66[1].key === 'name' && init66[1].dir === 'asc' &&
+      init66[2].t === '数量↑' && init66[2].key === 'count' && init66[2].dir === 'asc',
+    JSON.stringify(init66),
+  )
+  /* 点「名称」：先激活 p1（名称顺序），再点一下应切到 p2（名称倒序）—— 不是把 p1 原地改成 desc */
+  await page.locator('.dialog.tagdlg .tagdlg-presets .sort-chip[data-sort-key="name"]').click()
+  await wait(400)
+  const n1_66 = await dlChips66()
+  const g1_66 = await dlGroups66()
+  const s1_66 = await st66()
+  ok('66b 点「名称↑」→ 激活 名称顺序（p1），面板分组按名称升序排', n1_66[1].on === true && n1_66[1].t === '名称↑' && s1_66.activeId === 'p1', JSON.stringify({ chip: n1_66[1], active: s1_66.activeId, groups: g1_66 }))
+  await page.locator('.dialog.tagdlg .tagdlg-presets .sort-chip[data-sort-key="name"]').click()
+  await wait(400)
+  const n2_66 = await dlChips66()
+  const g2_66 = await dlGroups66()
+  const s2_66 = await st66()
+  const p1_66 = (s2_66.presets || []).find((x) => x.id === 'p1')
+  const p2_66 = (s2_66.presets || []).find((x) => x.id === 'p2')
+  ok(
+    '66c 再点一下「名称」→ 切到 名称倒序（p2，chip 变 名称↓）；p1 仍是 asc 没被改坏；面板分组顺序真的倒过来了',
+    n2_66[1].on === true && n2_66[1].t === '名称↓' && n2_66[1].dir === 'desc' && s2_66.activeId === 'p2' &&
+      Boolean(p1_66) && p1_66.dir === 'asc' && Boolean(p2_66) && p2_66.dir === 'desc' &&
+      g2_66.length === g1_66.length && g2_66.length > 1 &&
+      JSON.stringify(g2_66) === JSON.stringify([...g1_66].reverse()),
+    JSON.stringify({ chip: n2_66[1], active: s2_66.activeId, p1: p1_66 && p1_66.dir, p2: p2_66 && p2_66.dir, asc: g1_66, desc: g2_66 }),
+  )
+  /* 数量：先 p3 再 p4，同样不改坏 p3 */
+  await page.locator('.dialog.tagdlg .tagdlg-presets .sort-chip[data-sort-key="count"]').click()
+  await wait(400)
+  const c1_66 = await dlChips66()
+  const sc1_66 = await st66()
+  await page.locator('.dialog.tagdlg .tagdlg-presets .sort-chip[data-sort-key="count"]').click()
+  await wait(400)
+  const c2_66 = await dlChips66()
+  const sc2_66 = await st66()
+  const p3_66 = (sc2_66.presets || []).find((x) => x.id === 'p3')
+  const p4_66 = (sc2_66.presets || []).find((x) => x.id === 'p4')
+  ok(
+    '66d 数量：先 数量顺序（p3）再 数量倒序（p4，chip 变 数量↓），p3.dir 仍 asc',
+    c1_66[2].on === true && c1_66[2].t === '数量↑' && sc1_66.activeId === 'p3' &&
+      c2_66[2].on === true && c2_66[2].t === '数量↓' && sc2_66.activeId === 'p4' &&
+      Boolean(p3_66) && p3_66.dir === 'asc' && Boolean(p4_66) && p4_66.dir === 'desc',
+    JSON.stringify({ c1: c1_66[2], c2: c2_66[2], active: sc2_66.activeId, p3: p3_66 && p3_66.dir, p4: p4_66 && p4_66.dir }),
+  )
+  /* 点「默认」切回 */
+  await page.locator('.dialog.tagdlg .tagdlg-presets .sort-chip', { hasText: '默认' }).click()
+  await wait(350)
+  ok('66e 点「默认」切回默认方案（计划里 activeId=default，chip 只 3 个）', (await st66()).activeId === 'default' && (await dlChips66())[0].on === true && (await dlChips66()).length === 3, JSON.stringify((await dlChips66())[0]))
+  await page.locator('.dialog.tagdlg').getByRole('button', { name: '取消' }).click()
+  await wait(400)
+
+  /* 66f/66g 右键「用默认程序打开」（网格 + 查看器）：走 shell.openExternal，喂 file:// URL */
+  await page.evaluate(() => {
+    window.__openedExternal = []
+    window.__menuLog = []
+  })
+  const setPick66 = (id) => page.evaluate((x) => { window.__menuPick = x }, id)
+  await page.evaluate(() => { window.__menuLog = [] })
+  await setPick66(null)
+  await page.locator('.grid-cell').nth(0).click({ button: 'right' })
+  await wait(450)
+  const gridMenu66 = await page.evaluate(() => (window.__menuLog || []).slice(-1)[0] || [])
+  ok('66f 网格右键菜单里有「用默认程序打开」（紧跟「在资源管理器中显示」之后）', gridMenu66.join('|').includes('在资源管理器中显示|用默认程序打开|复制路径'), gridMenu66.slice(0, 6).join(' | '))
+  await setPick66('openDefault')
+  await page.locator('.grid-cell').nth(0).click({ button: 'right' })
+  await wait(500)
+  const opened66 = await page.evaluate(() => window.__openedExternal || [])
+  ok(
+    '66g 点「用默认程序打开」→ 调 shell.openExternal，URL 是 file:///D:/...（中文/空格已转义）',
+    opened66.length === 1 && opened66[0].startsWith('file:///D:/1-') && !/[\u4e00-\u9fff]/.test(opened66[0]) && /\.(jpg|jpeg|png|gif|webp|mp4|mov)$/i.test(decodeURIComponent(opened66[0])),
+    JSON.stringify(opened66),
+  )
+  /* 查看器右键 */
+  await page.locator('.grid-cell').nth(0).dblclick()
+  await page.waitForSelector('.viewer', { timeout: 8000 })
+  await wait(400)
+  await page.evaluate(() => { window.__menuLog = []; window.__openedExternal = [] })
+  await setPick66(null)
+  await page.locator('.viewer-body').click({ button: 'right' })
+  await wait(450)
+  const vm66 = await page.evaluate(() => (window.__menuLog || []).slice(-1)[0] || [])
+  ok('66h 查看器右键也有「用默认程序打开」', /用默认程序打开/.test(vm66.join('|')), vm66.slice(0, 5).join(' | '))
+  await setPick66('openDefault')
+  await page.locator('.viewer-body').click({ button: 'right' })
+  await wait(500)
+  const openedVm66 = await page.evaluate(() => window.__openedExternal || [])
+  ok('66i 查看器里点「用默认程序打开」→ 同样调 shell.openExternal 一次', openedVm66.length === 1 && openedVm66[0].startsWith('file:///D:/1-'), JSON.stringify(openedVm66))
+  await page.keyboard.press('Backquote')
+  await wait(300)
+  await page.evaluate(() => {
+    localStorage.removeItem('__f44_folders')
+    localStorage.removeItem('__pc_store__:recent-folders')
+  })
 
   /* 收尾 */
   await page.evaluate(() => {

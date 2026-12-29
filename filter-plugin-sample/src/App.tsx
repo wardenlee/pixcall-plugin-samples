@@ -99,10 +99,12 @@ import {
 import { ViewerInfo, type ViewerInfoTag } from './components/ViewerInfo'
 import {
   activePreset,
+  buildSortChips,
   defaultTagSort,
   resetPreset,
-  sortLabel,
+  resolveSortChipAction,
   MAX_USER_PRESETS,
+  type SortChip,
   type TagSortPreset,
   type TagSortState,
 } from './lib/tagSort'
@@ -116,6 +118,7 @@ import {
   copyText,
   createBoard,
   entryPath,
+  openEntryWithDefault,
   listBoards,
   loadProbeResults,
   loadRecentBoards,
@@ -1593,7 +1596,6 @@ export default function App() {
 
   /** 当前生效的方案（activeId 找不到就退回第一个 —— 不能因为脏数据把整页排成空） */
   const activeSort = useMemo(() => activePreset(tagSort), [tagSort])
-  const presets = tagSort.presets
   /** 最近使用：id → 标签 + 所属组，反查不到的（已删/已合并）自动跳过 */
   const recentTags = useMemo(() => resolveRecent(groups, recentTagIds), [groups, recentTagIds])
 
@@ -1691,60 +1693,31 @@ export default function App() {
   )
 
 
-  /* v0.7.54：筛选页顶部 chip：名称 / 数量 各合成一个（点一下在 顺序↑ / 倒序↓ 间切换，同文件夹排序的手感）；
-     其余方案（内置「默认」、手动排序、以及「我的排序」这类非名称/数量规则）仍按各自方案名平铺。
-     合并只作用于筛选页顶部这一排；设置面板和打标签面板仍列出全部方案（改名/删除还在那里）。 */
-  const toolbarSortChips = useMemo(() => {
-    type Chip = {
-      id: string
-      label: string
-      title: string
-      active: boolean
-      sortKey?: string
-      dir?: 'asc' | 'desc'
-      onClick: () => void
-    }
-    const out: Chip[] = []
-    const doneKeys = new Set<string>()
-    for (const p of tagSort.presets) {
-      const mergeable = !p.builtin && (p.key === 'name' || p.key === 'count')
-      if (mergeable) {
-        if (doneKeys.has(p.key)) continue
-        doneKeys.add(p.key)
-        const group = tagSort.presets.filter((x) => !x.builtin && x.key === p.key)
-        const activeOne = group.find((x) => x.id === tagSort.activeId) ?? group[0]
-        const base = p.key === 'name' ? '名称' : '数量'
-        const dir: 'asc' | 'desc' = activeOne.dir === 'desc' ? 'desc' : 'asc'
-        out.push({
-          id: activeOne.id,
-          label: `${base}${dir === 'asc' ? '↑' : '↓'}`,
-          title: `标签排序：${base}（当前${dir === 'asc' ? '顺序 ↑' : '倒序 ↓'}；再点一下切换 顺序/倒序）`,
-          active: activeOne.id === tagSort.activeId,
-          sortKey: p.key,
-          dir,
-          onClick: () => {
-            if (activeOne.id === tagSort.activeId) {
-              setTagSort((st) => ({
-                ...st,
-                presets: st.presets.map((x) => (x.id === activeOne.id ? { ...x, dir: x.dir === 'asc' ? 'desc' : 'asc' } : x)),
-              }))
-            } else {
-              setActivePreset(activeOne.id)
-            }
-          },
-        })
-        continue
-      }
-      out.push({
-        id: p.id,
-        label: p.name,
-        title: `标签排序：${p.name}（${sortLabel(p)}）`,
-        active: p.id === tagSort.activeId,
-        onClick: () => setActivePreset(p.id),
-      })
-    }
-    return out
-  }, [tagSort, setActivePreset])
+  /* v0.7.57：chip 的合并规则只有一份（lib/tagSort.ts 的 buildSortChips / resolveSortChipAction），
+     筛选页顶部和打标签面板都用它 —— 两处口径必须一致，否则用户在面板里点「名称倒序」、
+     顶部却显示「名称↑」，看着就像失灵。
+
+     ★ v0.7.57 修掉「名称倒序失灵」的根因：
+       旧实现点合并 chip 时**就地改写当前预设的 dir**。用户自己存的「名称顺序」「名称倒序」
+       两个预设会被改成同一个方向 → 两个方案排序结果一模一样，「名称倒序」名存实亡，
+       而且「名称顺序」名不副实（名字说正序、实际倒序）。
+       现在改成：优先**激活族里方向正好相反的那个预设**（真的用上用户存的那一份）；
+       族里确实没有对应方向的预设时，才就地翻转当前预设的方向。 */
+  const sortChips = useMemo(() => buildSortChips(tagSort), [tagSort])
+
+  const onSortChipClick = useCallback(
+    (chip: SortChip) => {
+      const act = resolveSortChipAction(tagSort, chip)
+      setTagSort((st) => ({
+        ...st,
+        activeId: act.presetId,
+        presets: act.flipDir
+          ? st.presets.map((x) => (x.id === act.presetId ? { ...x, dir: x.dir === 'asc' ? 'desc' : 'asc' } : x))
+          : st.presets,
+      }))
+    },
+    [tagSort],
+  )
 
   const enterFolder = useCallback((id: string) => {
     setFolderId(id)
@@ -2468,6 +2441,14 @@ export default function App() {
         if (pick === 'reveal') {
           await revealEntry(entryId)
           notify('已在资源管理器中定位')
+          return
+        }
+        if (pick === 'openDefault') {
+          try {
+            await openEntryWithDefault(entryId)
+          } catch (e) {
+            notify(`打不开：${String((e as Error)?.message ?? e).slice(0, 150)}`)
+          }
           return
         }
         if (pick === 'copyPath') {
@@ -3560,15 +3541,15 @@ export default function App() {
               className="sort-presets toolbar-presets"
               title="标签排序方案（点一个即切换；名称 / 数量 点一下在顺序/倒序间切换；新增/编辑在设置面板）"
             >
-              {toolbarSortChips.map((c) => (
+              {sortChips.map((c) => (
                 <button
                   type="button"
                   key={c.id}
                   className={`sort-chip${c.active ? ' on' : ''}`}
                   aria-pressed={c.active}
-                  data-sort-key={c.sortKey}
+                  data-sort-key={c.group}
                   data-dir={c.dir}
-                  onClick={c.onClick}
+                  onClick={() => onSortChipClick(c)}
                   title={c.title}
                 >
                   {c.label}
@@ -4081,10 +4062,10 @@ export default function App() {
           hygiene={hygieneInfo}
           onOpenHygiene={openHygiene}
           sort={activeSort}
-          presets={presets}
+          sortChips={sortChips}
           counts={countByTag}
           recent={recentTags}
-          onSetActivePreset={setActivePreset}
+          onSortChipClick={onSortChipClick}
           onBumpRecent={bumpTag}
           onCancel={() => setTagTarget(null)}
           onApply={(plan: TagPlan) => {

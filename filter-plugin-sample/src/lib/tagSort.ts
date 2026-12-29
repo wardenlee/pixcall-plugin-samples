@@ -64,6 +64,119 @@ export function activePreset(s: TagSortState): TagSortPreset {
   return s.presets.find((p) => p.id === s.activeId) ?? s.presets[0] ?? DEFAULT_PRESET
 }
 
+/* ══════════════ v0.7.57：合并 chip（筛选页顶部 / 打标签面板共用同一套） ══════════════ */
+
+/**
+ * 合并族：同一「依据」的一堆预设合成一个 chip。
+ *   name 族 → 一枚「名称↑ / 名称↓」
+ *   count 族 → 一枚「数量↑ / 数量↓」
+ * 其余预设（内置「默认」、手动排序、用户自己起的名）各自一枚 chip，按原顺序排。
+ */
+export type SortGroupKey = 'name' | 'count'
+
+export interface SortChip {
+  /** React key / DOM 标识 */
+  id: string
+  /** 按钮上的文字 */
+  label: string
+  /** 悬停说明 */
+  title: string
+  /** 是否当前生效 */
+  active: boolean
+  /** 合并族（普通预设 chip 为 undefined） */
+  group?: SortGroupKey
+  /** 合并族当前方向 */
+  dir?: TagSortDir
+  /** 该 chip 代表的预设 id */
+  presetId: string
+}
+
+const GROUP_LABEL: Record<SortGroupKey, string> = { name: '名称', count: '数量' }
+
+/**
+ * v0.7.57：把预设列表变成「合并后」的 chip 列表。
+ *
+ * 为什么要有这个函数（而不是各写各的）：
+ *   v0.7.54 之后，筛选页顶部已经合并了（名称一族、数量一族各一枚 chip），
+ *   但**打标签面板**仍是平铺的五个 chip —— 两处口径不一致，用户在面板里点「名称倒序」，
+ *   面板顶部却显示「名称↑」，看着像失灵。
+ *   所以合并规则只写一份，两处都用它。
+ */
+export function buildSortChips(state: TagSortState): SortChip[] {
+  const groups = new Map<SortGroupKey, TagSortPreset[]>()
+  for (const p of state.presets) {
+    if (!p.builtin && (p.key === 'name' || p.key === 'count')) {
+      const arr = groups.get(p.key) ?? []
+      arr.push(p)
+      groups.set(p.key, arr)
+    }
+  }
+  const chips: SortChip[] = []
+  for (const p of state.presets) {
+    if (!p.builtin && (p.key === 'name' || p.key === 'count')) {
+      const g = p.key as SortGroupKey
+      const members = groups.get(g)!
+      // 一族只出一枚 chip，位置取族内第一个预设的位置（其余成员不再单独出 chip）
+      if (members[0].id !== p.id) continue
+      const activeMember = members.find((x) => x.id === state.activeId) ?? members[0]
+      const dir = activeMember.dir
+      const base = GROUP_LABEL[g]
+      chips.push({
+        id: `group:${g}`,
+        label: `${base}${dir === 'asc' ? '↑' : '↓'}`,
+        title: `标签排序：${base}（当前${dir === 'asc' ? '顺序 ↑' : '倒序 ↓'}；再点一下切换 顺序/倒序）`,
+        active: members.some((x) => x.id === state.activeId),
+        group: g,
+        dir,
+        presetId: activeMember.id,
+      })
+      continue
+    }
+    chips.push({
+      id: `preset:${p.id}`,
+      label: p.name,
+      title: `标签排序：${p.name}（${sortLabel(p)}）`,
+      active: p.id === state.activeId,
+      presetId: p.id,
+    })
+  }
+  return chips
+}
+
+/** 点一枚合并 chip 之后要做什么 */
+export interface SortChipAction {
+  /** 要激活（并可能改方向）的预设 id */
+  presetId: string
+  /** 该族没有现成的对应方向预设 → 把这个预设的方向就地翻转 */
+  flipDir: boolean
+}
+
+/**
+ * v0.7.57：合并 chip 的点击语义。
+ *
+ * ★ 这里修掉了「名称倒序失灵」的根因：
+ *   v0.7.54 的实现是**就地改写当前预设的 dir**（asc ⇄ desc）。
+ *   用户自己存的「名称顺序」「名称倒序」两个预设，于是被改成同一个方向 ——
+ *   两个方案排序结果完全一样，「名称倒序」看上去就是失灵；而且「名称顺序」名不副实。
+ *
+ *   现在改成：**先找族里方向匹配的那个预设并激活它**（真的用上用户存的那一份）；
+ *   族里确实没有对应方向的预设时，才就地翻转当前预设的方向（此时族里只有它一个，翻转不伤别人）。
+ */
+export function resolveSortChipAction(state: TagSortState, chip: SortChip): SortChipAction {
+  if (!chip.group) return { presetId: chip.presetId, flipDir: false }
+  const members = state.presets.filter((p) => !p.builtin && p.key === chip.group)
+  if (members.length === 0) return { presetId: chip.presetId, flipDir: false }
+  const activeMember = members.find((x) => x.id === state.activeId)
+  /* 这一族当前没被选中（例如现在是「默认」）→ 先激活它代表的那个预设（「名称↑」这一份），不改方向 */
+  if (!activeMember) return { presetId: chip.presetId, flipDir: false }
+  /* 已经选中 → 再点一下是「换方向」：优先激活族里方向相反的那个预设（用户存的「名称倒序」真正被用上），
+     找不到才就地翻转当前预设的方向 */
+  const targetDir: TagSortDir = activeMember.dir === 'asc' ? 'desc' : 'asc'
+  const sibling = members.find((x) => x.id !== activeMember.id && x.dir === targetDir)
+  if (sibling) return { presetId: sibling.id, flipDir: false }
+  return { presetId: activeMember.id, flipDir: true }
+}
+
 export function sortLabel(p: TagSortPreset): string {
   if (p.key === 'manual') return '手动'
   if (p.key === 'order') return '默认顺序'

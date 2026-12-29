@@ -99,6 +99,37 @@ export async function entryPath(id: string): Promise<string | null> {
   }
 }
 
+/**
+ * 绝对路径 → file:// URL（喂给 shell.openExternal）。
+ * v0.7.57：Windows 路径（C://... 或宿主的 D:/...）转成 file:///D:/...；
+ * 中文、空格、# 等一律 encodeURIComponent 逐段转义 —— 不转义的话带 # 的文件名会被当成 hash 截断。
+ */
+export function pathToFileUrl(p: string): string {
+  const norm = p.replace(/\\/g, '/')
+  const enc = norm
+    .split('/')
+    .map((seg, i) => (i === 0 && /^[A-Za-z]:$/.test(seg) ? seg : encodeURIComponent(seg)))
+    .join('/')
+  if (/^[A-Za-z]:/.test(enc)) return `file:///${enc}`
+  return `file://${enc.startsWith('/') ? '' : '/'}${enc}`
+}
+
+/**
+ * v0.7.57：用系统默认程序打开这个条目（主程序右键菜单里的「Open With Default Application」同一个意思）。
+ *
+ * 为什么只有「默认程序」这一个选项：
+ *   主程序里的「选择打开方式 > 各个外部图像软件」靠的是桌面端读取注册表里的文件关联列表、
+ *   再直接启动对应 exe；插件 API（pixcall.shell / request 白名单）只给了 shell.openExternal，
+ *   既不能枚举本机装了哪些图像软件，也不能带参数启动指定 exe —— 所以插件这边只能请系统用默认程序打开。
+ *   （查过宿主 0.9.7 的 plugin-preload/request 白名单，里面没有 open-with 类方法。）
+ */
+export async function openEntryWithDefault(id: string): Promise<string> {
+  const p = await entryPath(id)
+  if (!p) throw new Error('宿主没给出这个条目的绝对路径')
+  await pixcall.shell.openExternal(pathToFileUrl(p))
+  return p
+}
+
 /** 删除结果：ok = 宿主接受（`moveToTrash` 正常返回）；failed = 抛错的那些（逐条记原因，不再一条失败整批报废） */
 export interface TrashOutcome {
   ok: string[]

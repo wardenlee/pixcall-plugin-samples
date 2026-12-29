@@ -17,7 +17,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import type { BucketTag, GroupBucket } from '../lib/filterCore'
 import type { BoardOption, TagBumpRef, TagPlan } from '../lib/caps'
 import { normalizeTagName, type HygieneAction } from '../lib/tags'
-import { sortBucketTags, sortBuckets, sortLabel, type TagSortPreset } from '../lib/tagSort'
+import { sortBucketTags, sortBuckets, type SortChip, type TagSortPreset } from '../lib/tagSort'
 import type { RecentTagHit } from '../lib/recentTags'
 
 /* ══════════════ 打标签 ══════════════ */
@@ -39,13 +39,13 @@ export function TagDialog({
   onOpenHygiene,
   /** 当前排序方案（与筛选页共用同一份，切换会同步两边） */
   sort,
-  /** 全部方案 —— 第 1 行给一排可点的方案名 */
-  presets,
+  /** v0.7.57：与筛选页顶部**同一套**合并后的 chip（名称/数量各一枚，其余按方案名平铺） */
+  sortChips,
   /** 每个标签用过多少张（按「数量」排序时才用得上） */
   counts,
   /** 最近使用过的标签（跨会话，和在筛选页点的是同一个池子） */
   recent,
-  onSetActivePreset,
+  onSortChipClick,
   onBumpRecent,
   onApply,
   onCancel,
@@ -58,10 +58,10 @@ export function TagDialog({
   hygiene?: { actions: number; colon: number }
   onOpenHygiene?: () => void
   sort: TagSortPreset
-  presets: TagSortPreset[]
+  sortChips: SortChip[]
   counts?: Map<string, number>
   recent: RecentTagHit[]
-  onSetActivePreset: (id: string) => void
+  onSortChipClick: (chip: SortChip) => void
   onBumpRecent: (tagId: string) => void
   /**
    * 2026-12-01：传「选中项本身」，不再只传名字 ——
@@ -286,17 +286,22 @@ export function TagDialog({
               // 点过标签（焦点跑到 chip 按钮上）就按 Esc 永远关不掉面板。
             }}
           />
-          <div className="sort-presets tagdlg-presets" title="标签排序方案（在设置面板里新增/编辑）">
-            {presets.map((p) => (
+          <div
+            className="sort-presets tagdlg-presets"
+            title="标签排序方案（名称 / 数量 点一下在顺序/倒序间切换；新增/编辑在设置面板）"
+          >
+            {sortChips.map((c) => (
               <button
                 type="button"
-                key={p.id}
-                className={`sort-chip${p.id === sort.id ? ' on' : ''}`}
-                aria-pressed={p.id === sort.id}
-                onClick={() => onSetActivePreset(p.id)}
-                title={`${p.name}：${sortLabel(p)}`}
+                key={c.id}
+                className={`sort-chip${c.active ? ' on' : ''}`}
+                aria-pressed={c.active}
+                data-sort-key={c.group}
+                data-dir={c.dir}
+                onClick={() => onSortChipClick(c)}
+                title={c.title}
               >
-                {p.name}
+                {c.label}
               </button>
             ))}
           </div>
