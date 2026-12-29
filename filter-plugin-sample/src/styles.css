@@ -516,7 +516,7 @@ button {
 }
 .scope-mode button.on,
 .scope-mode button.on:hover {
-  background: #1a73e8;
+  background: #6e5df6;
   color: #fff;
 }
 .scope-only.on,
@@ -1437,7 +1437,7 @@ button {
 /* ═══════ 2026-10-31：对比查看 + 网格多选 ═══════ */
 
 .grid-cell.is-selected {
-  outline: 2px solid #1a73e8;
+  outline: 2px solid #6e5df6;
   outline-offset: -2px;
 }
 
@@ -1451,7 +1451,7 @@ button {
   height: 18px;
   padding: 0 4px;
   border-radius: 9px;
-  background: #1a73e8;
+  background: #6e5df6;
   color: #fff;
   font-size: 11px;
   line-height: 18px;
@@ -1576,7 +1576,7 @@ button {
   flex-shrink: 0;
 }
 .compare-cell figcaption b {
-  color: #8ab4f8;
+  color: #c9c3fb;
   margin-right: 2px;
 }
 .compare-name {
@@ -1659,7 +1659,7 @@ button {
   line-height: 0;
 }
 .picker-thumb.on {
-  border-color: #1a73e8;
+  border-color: #6e5df6;
 }
 .picker-thumb img {
   position: absolute;
@@ -1737,11 +1737,11 @@ button {
   background: #f1f3f4;
 }
 .view-switch button.on {
-  background: #1a73e8;
+  background: #6e5df6;
   color: #fff;
 }
 .view-switch button.on:hover {
-  background: #1a73e8;
+  background: #6e5df6;
 }
 
 /* ═══════ 2026-11-27 v0.4.0：文件夹视图 ═══════ */
@@ -1990,8 +1990,8 @@ button {
   min-width: 16px;
   padding: 0 4px;
   border-radius: 8px;
-  background: #e8f0fe;
-  color: #1a73e8;
+  background: #e9e7fd;
+  color: #4a37c9;
   font-size: 10.5px;
   line-height: 16px;
   text-align: center;
@@ -2017,7 +2017,7 @@ button {
   color: #1f2328;
 }
 .pick-count b {
-  color: #1a73e8;
+  color: #6e5df6;
   font-size: 13.5px;
 }
 .pick-missing {
@@ -2081,8 +2081,8 @@ button {
 }
 .chip-btn.on {
   border-style: solid;
-  border-color: #1a73e8;
-  background: #e8f0fe;
+  border-color: #6e5df6;
+  background: #e9e7fd;
 }
 .dlg-list {
   display: flex;
@@ -2105,8 +2105,8 @@ button {
   font-size: 12.5px;
 }
 .dlg-row:hover:not(:disabled) {
-  border-color: #1a73e8;
-  background: #f5f9ff;
+  border-color: #6e5df6;
+  background: #f7f5ff;
 }
 .dlg-row:disabled {
   opacity: 0.5;
@@ -2200,7 +2200,7 @@ button {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #8ab4f8;
+  background: #c9c3fb;
   animation: tpulse 1s ease-in-out infinite;
 }
 @keyframes tpulse {
@@ -2317,12 +2317,12 @@ button {
   background: #f1f3f4;
 }
 .hyg-tabs button.on {
-  background: #e8f0fe;
-  border-color: #1a73e8;
-  color: #1a73e8;
+  background: #e9e7fd;
+  border-color: #6e5df6;
+  color: #4a37c9;
 }
 .hyg-tabs button.on b {
-  color: #1a73e8;
+  color: #4a37c9;
 }
 
 /* v0.7.2：结算页的「待删旧标签」清单 —— 红=该删的旧名字，绿=新的规范名 */
@@ -2626,8 +2626,8 @@ button {
   padding: 6px 10px 6px 8px;
   margin-bottom: 8px;
   border-radius: 8px;
-  background: #eef3ff;
-  border: 1px solid #dbe4fb;
+  background: #f3f1ff;
+  border: 1px solid #dcd7fc;
 }
 .recent-row .tags {
   /* 覆盖 .tags 的 32px 左缩进：这一行不是组内标签，不该跟组名对齐 */
@@ -2638,7 +2638,7 @@ button {
 .recent-label {
   font-size: 11.5px;
   font-weight: 600;
-  color: #3f5aa6;
+  color: #4a37c9;
   flex-shrink: 0;
   padding-left: 2px;
 }
@@ -2668,9 +2668,9 @@ button {
   color: #3c4043;
 }
 .sort-chip.on {
-  background: #e8f0fe;
-  border-color: #8ab4f8;
-  color: #1a56c4;
+  background: #e9e7fd;
+  border-color: #c9c3fb;
+  color: #4a37c9;
   font-weight: 600;
 }
 
@@ -2794,7 +2794,7 @@ button {
   touch-action: none;
 }
 .vinfo-grip:hover {
-  background: rgba(138, 180, 248, 0.28);
+  background: rgba(201, 195, 251, 0.28);
 }
 
 .vinfo-scroll {
@@ -2833,8 +2833,8 @@ button {
   margin-left: 5px;
   padding: 0 6px;
   border-radius: 8px;
-  background: rgba(138, 180, 248, 0.2);
-  color: #8ab4f8;
+  background: rgba(201, 195, 251, 0.2);
+  color: #c9c3fb;
   font-size: 10.5px;
 }
 
@@ -2854,8 +2854,8 @@ button {
   color: #6b7075;
 }
 .vinfo-input:focus {
-  border-color: #8ab4f8;
-  background: rgba(138, 180, 248, 0.08);
+  border-color: #c9c3fb;
+  background: rgba(201, 195, 251, 0.08);
 }
 .vinfo-name {
   font-weight: 500;
@@ -2896,16 +2896,16 @@ button {
   width: 100%;
   box-sizing: border-box;
   padding: 4px 8px;
-  border: 1px solid rgba(138, 180, 248, 0.32);
+  border: 1px solid rgba(201, 195, 251, 0.32);
   border-radius: 6px;
-  background: rgba(138, 180, 248, 0.1);
-  color: #d2e3fc;
+  background: rgba(201, 195, 251, 0.1);
+  color: #dcd7fc;
   font-size: 12px;
   cursor: pointer;
   text-align: left;
 }
 .vinfo-folder:hover {
-  background: rgba(138, 180, 248, 0.2);
+  background: rgba(201, 195, 251, 0.2);
 }
 .vinfo-folder.is-static {
   border-color: rgba(255, 255, 255, 0.1);
@@ -2923,7 +2923,7 @@ button {
 .vinfo-folder-go {
   flex-shrink: 0;
   font-size: 11px;
-  color: #8ab4f8;
+  color: #c9c3fb;
 }
 .vinfo-path {
   margin-top: 4px;
@@ -2944,10 +2944,10 @@ button {
   align-items: center;
   gap: 2px;
   padding: 1px 3px 1px 8px;
-  border: 1px solid rgba(138, 180, 248, 0.35);
+  border: 1px solid rgba(201, 195, 251, 0.35);
   border-radius: 10px;
-  background: rgba(138, 180, 248, 0.16);
-  color: #d2e3fc;
+  background: rgba(201, 195, 251, 0.16);
+  color: #dcd7fc;
   font-size: 11.5px;
 }
 .vinfo-tag-x {
@@ -3046,8 +3046,8 @@ button {
   line-height: 1.4;
   padding: 0 3px;
   border-radius: 3px;
-  background: #eef1fe;
-  color: #3b5bdb;
+  background: #f3f1ff;
+  color: #4a37c9;
   font-weight: 600;
 }
 .set-hyg-group {
@@ -3612,7 +3612,7 @@ button {
 }
 .err-detail summary {
   cursor: pointer;
-  color: #1a73e8;
+  color: #6e5df6;
   font-size: 12px;
   user-select: none;
 }
@@ -3810,7 +3810,7 @@ button {
   cursor: pointer;
 }
 .compare-cell.is-active {
-  outline: 2px solid #8ab4f8;
+  outline: 2px solid #c9c3fb;
   outline-offset: -2px;
 }
 .compare-active-tag {
@@ -3819,8 +3819,8 @@ button {
   left: 8px;
   padding: 1px 7px;
   border-radius: 4px;
-  background: rgba(138, 180, 248, 0.22);
-  color: #8ab4f8;
+  background: rgba(201, 195, 251, 0.22);
+  color: #c9c3fb;
   font-size: 11px;
   line-height: 18px;
   pointer-events: none;
@@ -3853,7 +3853,7 @@ button {
   white-space: nowrap;
 }
 .compare-film-pos {
-  color: #8ab4f8;
+  color: #c9c3fb;
   white-space: nowrap;
 }
 .compare-film-tip {
@@ -3887,10 +3887,10 @@ button {
   object-fit: cover;
 }
 .compare-film-item:hover:not(:disabled) {
-  border-color: rgba(138, 180, 248, 0.6);
+  border-color: rgba(201, 195, 251, 0.6);
 }
 .compare-film-item.on {
-  border-color: #8ab4f8;
+  border-color: #c9c3fb;
 }
 .compare-film-item.is-used,
 .compare-film-item:disabled {
@@ -3913,7 +3913,7 @@ button {
   font-size: 9px;
   line-height: 13px;
   text-align: center;
-  color: #8ab4f8;
+  color: #c9c3fb;
   background: rgba(0, 0, 0, 0.62);
 }
 
@@ -3990,7 +3990,7 @@ button {
 .scope-hist-mode button.on:hover,
 .scope-side-mode button.on,
 .scope-side-mode button.on:hover {
-  background: #1a73e8;
+  background: #6e5df6;
   color: #fff;
 }
 .scope-bulk-mode button:disabled,
@@ -4009,8 +4009,8 @@ button {
   padding: 6px 8px;
   margin-bottom: 6px;
   border-radius: 8px;
-  background: #eef3ff;
-  border: 1px solid #dbe4fb;
+  background: #f3f1ff;
+  border: 1px solid #dcd7fc;
 }
 .scope-history-list {
   flex: 1 1 auto;
@@ -4072,7 +4072,7 @@ button {
 .scope-bulk-mode .scope-only.on:hover,
 .scope-bulk-mode .scope-hit-only.on,
 .scope-bulk-mode .scope-hit-only.on:hover {
-  background: #1a73e8;
+  background: #6e5df6;
   color: #fff;
   font-weight: 500;
 }
@@ -4208,4 +4208,64 @@ button {
 }
 .set-start-view .scope-side-mode button {
   padding: 2px 10px;
+}
+
+/* ═══════ v0.7.58：文件夹/看图选中效果统一 + 全站蓝色→紫色 + 历史记录可读且铺满 ═══════ */
+
+/* 1) 文件夹卡片右下角数量：紫底白字 → 浅紫底 + 紫字 + 紫线框（与左侧范围面板选中态同色系） */
+.fc-count {
+  background: #e9e7fd;
+  color: #4a37c9;
+  border: 1px solid #c9c3fb;
+  line-height: 15px;
+}
+
+/* 2) 选中态：紫色线框 + 向内约 16px 的紫→透明渐变（文件夹卡片 / 看图网格统一）。
+      用 ::after 叠一层 inset box-shadow：不挡点击、不改布局、圆角跟着卡片走。 */
+.folder-card.is-selected::after,
+.grid-cell.is-selected::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  box-shadow:
+    inset 0 0 16px 0 rgba(110, 93, 246, 0.5),
+    inset 0 0 6px 0 rgba(110, 93, 246, 0.32);
+}
+.grid-cell.is-selected {
+  outline: 2px solid #6e5df6;
+  outline-offset: -2px;
+}
+
+/* 3) 历史记录：恢复 v0.7.52 的可读宽度（不再 84px 硬截断），并让每行胶囊按剩余宽度均分铺满，
+      行尾不再留大片空白；上下间距仍是 5px（行距 27px）→ 60j 的 max-height 公式不变。 */
+.scope-recent.scope-history {
+  padding: 6px 8px;
+  gap: 6px;
+}
+.scope-history-list {
+  gap: 5px 5px;
+}
+.scope-history .scope-recent-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  line-height: 16px;
+  text-align: center;
+}
+.scope-hist-mode button {
+  padding: 2px 8px;
+}
+
+/* 4) 浏览器原生控件（勾选框/单选框）与文字选区也统一成紫色，不再露出系统蓝 */
+html,
+body {
+  accent-color: #6e5df6;
+}
+::selection {
+  background: rgba(110, 93, 246, 0.25);
 }

@@ -129,6 +129,8 @@ export function useWindowStage(notify: (msg: string) => void): WindowStageApi {
   const lastWrittenRef = useRef<string | null>(null)
   /** 启动还原读完了才允许「按当前窗口写记录」，避免把默认值盖掉上次存的 */
   const boundsReadyRef = useRef(false)
+  /** v0.7.58：最近一次在迷你条里按下指针的时间 —— 用来区分「从任务栏点回来」和「点小条自己的按钮」 */
+  const miniPointerRef = useRef(0)
 
   const applyStage = useCallback((s: WindowStage) => {
     stageRef.current = s
@@ -336,6 +338,40 @@ export function useWindowStage(notify: (msg: string) => void): WindowStageApi {
     }
     setCollapsed(false)
   }, [])
+
+  /* v0.7.58：收起成小条后，用户点 Windows 任务栏把插件叫回前台 → 自动展开成收起前的窗口（普通/最大化），
+     不用再点一次小条上的「展开」。
+     只看「窗口拿到焦点 / 重新可见」；若这次焦点/可见是用户戳小条本身带来的（pointerdown 落在 .mini-bar 内，含 关闭 ✕），
+     就不抢 —— 否则点关闭会被提前展开掉。延时 160ms 让按钮的 click 先走完。 */
+  useEffect(() => {
+    if (!collapsed) return
+    let timer = 0
+    const onPointerDown = (ev: Event) => {
+      const t = ev.target
+      if (t instanceof Element && t.closest('.mini-bar')) miniPointerRef.current = Date.now()
+    }
+    const tryExpand = () => {
+      if (!collapsedRef.current) return
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        if (!collapsedRef.current) return
+        if (Date.now() - miniPointerRef.current < 900) return
+        void expand()
+      }, 160)
+    }
+    const onVisibility = () => {
+      if (!document.hidden) tryExpand()
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('focus', tryExpand)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('focus', tryExpand)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [collapsed, expand])
 
   const closeWindow = useCallback(() => {
     if (boundsReadyRef.current && !collapsedRef.current) {

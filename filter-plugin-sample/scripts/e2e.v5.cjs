@@ -8455,10 +8455,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     return { bg: cs.backgroundColor, border: cs.borderTopColor, radius: cs.borderTopLeftRadius, text: b.innerText, btns }
   })
   ok(
-    '60g 历史记录 + 历史|清空 包在浅蓝圆角框里（#eef3ff 底 / 8px 圆角，同右侧「最近使用」），开头不再有「最近」字样',
+    '60g 历史记录 + 历史|清空 包在浅紫圆角框里（#f3f1ff 底 / 8px 圆角，同右侧「最近使用」），开头不再有「最近」字样',
     (await histBox60.count()) === 1 &&
       Boolean(histStyle60) &&
-      histStyle60.bg === 'rgb(238, 243, 255)' &&
+      histStyle60.bg === 'rgb(243, 241, 255)' &&
       histStyle60.radius === '8px' &&
       !/^\s*最近/.test(histStyle60.text) &&
       JSON.stringify(histStyle60.btns) === JSON.stringify([{ text: '历史', pressed: 'false' }, { text: '清空', pressed: null }]),
@@ -8798,24 +8798,38 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     if (!list || !chips.length) return null
     const lr = list.getBoundingClientRect()
     const tops = new Map()
+    const rowRight = new Map()
     let maxW = 0
     let overflow = 0
+    let clipped = 0
+    let minTop = Infinity
     for (const c of chips) {
       const r = c.getBoundingClientRect()
       maxW = Math.max(maxW, r.width)
       if (r.right > lr.right + 0.6) overflow++
+      if (c.scrollWidth > c.clientWidth + 1) clipped++
       const key = Math.round(r.top)
       tops.set(key, (tops.get(key) || 0) + 1)
+      rowRight.set(key, Math.max(rowRight.get(key) || 0, r.right))
+      minTop = Math.min(minTop, r.top)
     }
     const perRow = [...tops.entries()].sort((a, b) => a[0] - b[0]).map((x) => x[1])
+    const rowSlack = Math.max(...[...rowRight.values()].map((r) => Math.abs(lr.right - r)))
+    const rowTops = [...tops.keys()].sort((a, b) => a - b)
+    const rowPitch = rowTops.length > 1 ? rowTops[1] - rowTops[0] : 0
     return {
       open: list.getAttribute('data-history-open'),
       chips: chips.length,
       rows: perRow.length,
       perRow,
       maxPerRow: Math.max(...perRow, 0),
+      minPerRow: Math.min(...perRow, 0),
       maxW: Math.round(maxW * 10) / 10,
+      minW: Math.round(Math.min(...chips.map((c) => c.getBoundingClientRect().width)) * 10) / 10,
       overflow,
+      clipped,
+      rowSlack: Math.round(rowSlack * 10) / 10,
+      rowPitch: Math.round(rowPitch * 10) / 10,
       clientH: Math.round(list.clientHeight),
       scrollH: list.scrollHeight,
       listW: Math.round(lr.width),
@@ -8823,20 +8837,22 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     }
   })
   ok(
-    '61c 历史区展开（30 条长夹名 / 默认 10 行）更紧凑：胶囊宽 ≤ 84px、一行排 ≥ 3 个、30 条全部装进 ≤ 10 行、无横向溢出',
+    '61c 历史区恢复可读并铺满每行（30 条长夹名）：胶囊最宽 > 95px（不再是 84px 硬截断）、夹名不再被省略、每行 3 个共 10 行、每行最后半个贴到列表右边（留白 ≤1.5px）、无横向溢出',
     Boolean(rows61) &&
       rows61.open === '1' &&
       rows61.chips === 30 &&
-      rows61.maxW <= 84.5 &&
-      rows61.maxPerRow >= 3 &&
-      rows61.rows <= 10 &&
+      rows61.maxW > 95 &&
+      rows61.clipped === 0 &&
+      rows61.maxPerRow === 3 &&
+      rows61.rows === 10 &&
+      rows61.rowSlack <= 1.5 &&
       rows61.overflow === 0,
     JSON.stringify(rows61),
   )
   ok(
-    '61d 历史区紧凑后不挤爆：内容总高 ≤ 10 行上限 265px，上下间距仍是 5px（行距 27px，60j 公式不变）',
-    Boolean(rows61) && rows61.maxH === 265 && rows61.scrollH <= 265 + 1 && rows61.clientH <= 265 && rows61.overflow === 0,
-    JSON.stringify(rows61 && { scrollH: rows61.scrollH, clientH: rows61.clientH, listW: rows61.listW, maxH: rows61.maxH }),
+    '61d 历史区铺满后仍不挤爆：内容总高 ≤ 10 行上限 265px，行距仍是 27px（5px 上下间距 + 22px 胶囊，60j 公式不变）',
+    Boolean(rows61) && rows61.maxH === 265 && rows61.scrollH <= 265 + 1 && rows61.clientH <= 265 && rows61.overflow === 0 && rows61.rowPitch === 27,
+    JSON.stringify(rows61 && { scrollH: rows61.scrollH, clientH: rows61.clientH, listW: rows61.listW, maxH: rows61.maxH, pitch: rows61.rowPitch }),
   )
   await page.evaluate(() => {
     localStorage.removeItem('__f44_folders')
@@ -9586,6 +9602,146 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     localStorage.removeItem('__f44_folders')
     localStorage.removeItem('__pc_store__:recent-folders')
   })
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 67. v0.7.58：文件夹/看图选中效果统一（浅紫数字+紫框+内渐变）/ 全站蓝→紫 / 历史可读铺满 / 任务栏一步还原
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 67. v0.7.58（选中效果统一 / 蓝→紫 / 历史 / 任务栏还原） ==')
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+
+  /* 67a/67b 文件夹视图：选中卡片的紫色线框 + 内渐变；右下角数量浅紫底/紫字/紫框 */
+  await page.locator('.view-switch button', { hasText: '文件夹' }).click()
+  await wait(650)
+  if ((await page.locator('.folder-card').count()) > 0) {
+    await page.locator('.folder-card').first().click()
+    await wait(350)
+  }
+  const fv67 = await page.evaluate(() => {
+    const c = document.querySelector('.folder-card.is-selected')
+    if (!c) return null
+    const cs = getComputedStyle(c)
+    const after = getComputedStyle(c, '::after')
+    const count = c.querySelector('.fc-count')
+    const ccs = count ? getComputedStyle(count) : null
+    return {
+      outline: cs.outlineColor,
+      outlineW: cs.outlineWidth,
+      outlineS: cs.outlineStyle,
+      afterContent: after.content,
+      afterShadow: after.boxShadow,
+      countBg: ccs && ccs.backgroundColor,
+      countColor: ccs && ccs.color,
+      countBorder: ccs && ccs.borderTopColor,
+      countBW: ccs && ccs.borderTopWidth,
+    }
+  })
+  ok(
+    '67a 文件夹卡片选中：紫色线框 + 向内约 16px 紫→透明渐变（::after inset 紫色阴影）',
+    Boolean(fv67) && fv67.outlineS === 'solid' && fv67.outlineW === '2px' && fv67.outline === 'rgb(110, 93, 246)' &&
+      fv67.afterContent !== 'none' && /inset/.test(fv67.afterShadow) && /110, 93, 246/.test(fv67.afterShadow) && /16px/.test(fv67.afterShadow),
+    JSON.stringify(fv67),
+  )
+  ok(
+    '67b 文件夹右下角数量：浅紫底 rgb(233,231,253) + 紫字 rgb(74,55,201) + 紫线框 rgb(201,195,251) 1px（不再是紫底白字）',
+    Boolean(fv67) && fv67.countBg === 'rgb(233, 231, 253)' && fv67.countColor === 'rgb(74, 55, 201)' &&
+      fv67.countBorder === 'rgb(201, 195, 251)' && fv67.countBW === '1px',
+    JSON.stringify(fv67 && { bg: fv67.countBg, color: fv67.countColor, border: fv67.countBorder, bw: fv67.countBW }),
+  )
+
+  /* 67c/67d 看图网格：选中图与文件夹卡片同一套（紫框 + 内渐变；序号角标紫底） */
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(650)
+  await page.locator('.grid-cell').first().click()
+  await wait(350)
+  const gv67 = await page.evaluate(() => {
+    const c = document.querySelector('.grid-cell.is-selected')
+    if (!c) return null
+    const cs = getComputedStyle(c)
+    const after = getComputedStyle(c, '::after')
+    const badge = c.querySelector('.pick-badge')
+    return {
+      outline: cs.outlineColor,
+      outlineW: cs.outlineWidth,
+      outlineS: cs.outlineStyle,
+      afterContent: after.content,
+      afterShadow: after.boxShadow,
+      badgeBg: badge && getComputedStyle(badge).backgroundColor,
+    }
+  })
+  ok(
+    '67c 看图网格选中的图片与文件夹卡片统一：紫色线框 + 向内紫→透明渐变',
+    Boolean(gv67) && gv67.outlineS === 'solid' && gv67.outlineW === '2px' && gv67.outline === 'rgb(110, 93, 246)' &&
+      gv67.afterContent !== 'none' && /inset/.test(gv67.afterShadow) && /110, 93, 246/.test(gv67.afterShadow),
+    JSON.stringify(gv67),
+  )
+  ok('67d 选中序号角标也是紫底（rgb(110,93,246)）', Boolean(gv67) && gv67.badgeBg === 'rgb(110, 93, 246)', String(gv67 && gv67.badgeBg))
+
+  /* 67e 全站蓝→紫：视图切换高亮 / 最近使用框 / 原生控件 accent-color */
+  await page.locator('.view-switch button', { hasText: '筛选' }).click()
+  await wait(500)
+  const firstTag67 = page.locator('.list .group .tags .tag').first()
+  if ((await firstTag67.count()) > 0) {
+    await firstTag67.click()
+    await wait(450)
+  }
+  const pu67 = await page.evaluate(() => {
+    const vs = document.querySelector('.view-switch button.on')
+    const rec = document.querySelector('.recent-row')
+    const lbl = rec && rec.querySelector('.recent-label')
+    return {
+      vsBg: vs && getComputedStyle(vs).backgroundColor,
+      recBg: rec && getComputedStyle(rec).backgroundColor,
+      recBorder: rec && getComputedStyle(rec).borderTopColor,
+      lblColor: lbl && getComputedStyle(lbl).color,
+      accent: getComputedStyle(document.body).accentColor,
+    }
+  })
+  ok(
+    '67e 全站蓝→紫：视图高亮=紫底 rgb(110,93,246)、最近使用框=浅紫底 rgb(243,241,255)+浅紫框 rgb(220,215,252)+紫字 rgb(74,55,201)、accent-color=紫',
+    pu67.vsBg === 'rgb(110, 93, 246)' && pu67.recBg === 'rgb(243, 241, 255)' && pu67.recBorder === 'rgb(220, 215, 252)' &&
+      pu67.lblColor === 'rgb(74, 55, 201)' && pu67.accent === 'rgb(110, 93, 246)',
+    JSON.stringify(pu67),
+  )
+
+  /* 67f–67i 收起成小条后，点任务栏把窗口叫回前台 = 一步自动展开（含保护：点小条自身不自动展开） */
+  const collapse67 = page.locator('.topbar-right .win-group [aria-label="收起"]')
+  const hasCollapse67 = (await collapse67.count()) === 1
+  if (hasCollapse67) {
+    await page.evaluate(() => document.activeElement && document.activeElement.blur())
+    await collapse67.click()
+    await wait(450)
+    const miniShown67 = (await page.locator('.mini-bar').count()) === 1
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await wait(420)
+    ok(
+      '67f 收起成小条后，点任务栏把插件叫回前台（窗口 focus）→ 自动展开回主界面（一步还原，不用再点「展开」）',
+      miniShown67 && (await page.locator('.mini-bar').count()) === 0 && (await page.locator('.topbar').count()) === 1,
+      `mini=${miniShown67} -> left=${await page.locator('.mini-bar').count()}`,
+    )
+    await collapse67.click()
+    await wait(450)
+    const miniShown67b = (await page.locator('.mini-bar').count()) === 1
+    await page.locator('.mini-bar').dispatchEvent('pointerdown')
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await wait(420)
+    ok(
+      '67g 若这次聚焦来自点小条自己（pointerdown 落在 .mini-bar 内）→ 不自动展开（保护「关闭 ✕」不被抢先展开掉）',
+      miniShown67b && (await page.locator('.mini-bar').count()) === 1,
+      `mini=${miniShown67b} -> left=${await page.locator('.mini-bar').count()}`,
+    )
+    await page.locator('.mini-bar button', { hasText: '展开' }).click()
+    await wait(400)
+    ok('67h 点小条「展开」照旧能还原回主界面', (await page.locator('.mini-bar').count()) === 0 && (await page.locator('.topbar').count()) === 1, String(await page.locator('.mini-bar').count()))
+  } else {
+    ok('67f 找到顶栏「收起」按钮', false, '未找到 .win-group [aria-label="收起"]')
+  }
+  await page.evaluate(() => {
+    localStorage.removeItem('__f44_folders')
+    localStorage.removeItem('__pc_store__:recent-folders')
+  })
+  await wait(150)
 
   /* 收尾 */
   await page.evaluate(() => {
