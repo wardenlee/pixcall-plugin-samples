@@ -4200,3 +4200,12 @@ button {
 .scope-hist-mode button {
   padding: 2px 6px;
 }
+
+/* ═══════ v0.7.54：设置里「启动时默认视图」行（四段按钮复用 .scope-side-mode 外观） ═══════ */
+.set-start-view .set-row {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.set-start-view .scope-side-mode button {
+  padding: 2px 10px;
+}

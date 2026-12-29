@@ -9,7 +9,7 @@
  * 从左侧文件夹右键打开插件时会自动把该文件夹带进来。
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { IconChevronDown, IconFolder, IconLibrary, IconMenu } from './Icons'
 import { ancestorsOf, flattenFolders, folderPath, nextFolderSort, scopeFolderIds, scopeNames, topLevelIds, type FolderSort, type FolderSortKey, type FolderTree } from '../lib/folders'
@@ -129,6 +129,7 @@ export function ScopeControl({
     })
   }, [expandedFolders])
   const wrapRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const bulkRef = useRef<HTMLInputElement>(null)
 
@@ -565,26 +566,21 @@ export function ScopeControl({
   const shownIdSet = useMemo(() => new Set(rowsShown.map((r) => r.id)), [rowsShown])
 
   /* v0.7.53：勾选「单选」后，键盘 ↑/↓ 在当前显示出来的文件夹列表里切换（上一夹/下一夹，循环）。
+     v0.7.54：鼠标在文件夹显示区（.folder-list）上滚动也前后切换（同一套步进函数）。
      顺序 = 树行视觉顺序（treeRowsShown，不含固定在最上面的库根行；置顶块是重复项不参与）。
-     当前已是单选某夹 → 从它往上下走；当前不是单选（全库 / 多选 / 排除）→ ↓ 选第一个、↑ 选最后一个。
+     当前已是单选某夹 → 从它往上下走；当前不是单选（全库 / 多选 / 排除）→ ↓/向下 选第一个、↑/向上 选最后一个。
      输入框里不抢（搜索框除外：单行输入框里 ↑/↓ 本来也不移动光标）；弹窗/看图/收起由 App 用 arrowNavEnabled 挡住。 */
-  useEffect(() => {
-    if (!scopeSingle || !arrowNavEnabled) return
-    const onArrow = (e: KeyboardEvent) => {
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing) return
-      const el = e.target as HTMLElement | null
-      const tag = el?.tagName
-      const inScopeSearch = Boolean(el && el.classList.contains('scope-search'))
-      if (!inScopeSearch && (tag === 'INPUT' || tag === 'TEXTAREA' || el?.isContentEditable)) return
+  const wheelNavRef = useRef({ acc: 0, lockUntil: 0 })
+  const stepFolderNav = useCallback(
+    (dir: 1 | -1) => {
+      if (!scopeSingle) return false
       const ids = treeRowsShown.map((r) => r.id)
-      if (ids.length === 0) return
-      e.preventDefault()
+      if (ids.length === 0) return false
       const cur = scope.kind === 'folders' && scope.ids.length === 1 ? scope.ids[0] : null
       const at = cur ? ids.indexOf(cur) : -1
-      const down = e.key === 'ArrowDown'
-      const next = at < 0 ? (down ? ids[0] : ids[ids.length - 1]) : ids[(at + (down ? 1 : -1) + ids.length) % ids.length]
-      if (next === cur) return
+      const next =
+        at < 0 ? (dir > 0 ? ids[0] : ids[ids.length - 1]) : ids[(at + dir + ids.length) % ids.length]
+      if (next === cur) return false
       onReplaceFolders([next])
       // 面板开着/常驻时让新选中的夹滚到可见处（行在列表里才滚；找不到就忽略）
       window.requestAnimationFrame(() => {
@@ -595,10 +591,49 @@ export function ScopeControl({
           }
         }
       })
+      return true
+    },
+    [scopeSingle, treeRowsShown, scope, onReplaceFolders],
+  )
+  useEffect(() => {
+    if (!scopeSingle || !arrowNavEnabled) return
+    const onArrow = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing) return
+      const el = e.target as HTMLElement | null
+      const tag = el?.tagName
+      const inScopeSearch = Boolean(el && el.classList.contains('scope-search'))
+      if (!inScopeSearch && (tag === 'INPUT' || tag === 'TEXTAREA' || el?.isContentEditable)) return
+      if (treeRowsShown.length === 0) return
+      e.preventDefault()
+      stepFolderNav(e.key === 'ArrowDown' ? 1 : -1)
     }
     window.addEventListener('keydown', onArrow)
     return () => window.removeEventListener('keydown', onArrow)
-  }, [scopeSingle, arrowNavEnabled, treeRowsShown, scope, onReplaceFolders])
+  }, [scopeSingle, arrowNavEnabled, treeRowsShown, stepFolderNav])
+
+  /* v0.7.54：鼠标在文件夹显示区（.folder-list）上滚动 → 前后切换文件夹（与 ↑/↓ 同一套；140ms 冷却 + deltaY 阈值 30，触控板不连跳）。
+     只挂在列表元素上（悬停在列表里才生效）；向下 = 下一个、向上 = 上一个；preventDefault 阻止列表自己滚（选中行会用 nearest 滚进来）。 */
+  useEffect(() => {
+    const el = listRef.current
+    if (!el || !scopeSingle || !showPanel) return
+    const st = wheelNavRef.current
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.deltaY === 0) return
+      e.preventDefault()
+      const now = Date.now()
+      if (now < st.lockUntil) return
+      if (st.acc !== 0 && Math.sign(st.acc) !== Math.sign(e.deltaY)) st.acc = 0
+      st.acc += e.deltaY
+      if (Math.abs(st.acc) < 30) return
+      const dir: 1 | -1 = st.acc > 0 ? 1 : -1
+      st.acc = 0
+      st.lockUntil = now + 140
+      stepFolderNav(dir)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [scopeSingle, showPanel, stepFolderNav])
   const outsideRows = useMemo(() => {
     const out: { id: string; name: string; fileCount: number }[] = []
     if (!onlySelected || isExclude) return out
@@ -683,8 +718,8 @@ export function ScopeControl({
             type="button"
             className={`scope-caret${open ? ' is-open' : ''}`}
             onClick={() => setOpen((v) => !v)}
-            title="选择筛选范围（可多选文件夹）"
-            aria-label="选择筛选范围"
+            title="选择文件夹范围（可多选文件夹）"
+            aria-label="选择文件夹范围"
             aria-expanded={open}
           >
             <IconChevronDown />
@@ -696,7 +731,7 @@ export function ScopeControl({
         <div
           className={`scope-panel${pinned ? ' is-pinned' : ''}${pinned && pinSide === 'right' ? ' is-right' : ''}`}
           role={pinned ? 'complementary' : 'dialog'}
-          aria-label="筛选范围"
+          aria-label="文件夹范围"
           style={pinned ? { width: dragW ?? pinWidth } : undefined}
         >
           {pinned && (
@@ -720,7 +755,7 @@ export function ScopeControl({
           */}
           <div className="scope-head-row">
             <div className="scope-panel-head" title={path}>
-              <span>筛选范围</span>
+              <span>文件夹范围</span>
             </div>
             {/* v0.7.47：文件夹排序按钮从第 2 行并进第 1 行（同一层兄弟的先后；点当前这枚在 升/降 间切换） */}
             <div className="scope-sort-row scope-sort-inline" role="group" aria-label="文件夹排序">
@@ -930,7 +965,7 @@ export function ScopeControl({
                 />
                 单选
               </label>
-              <span className="hint scope-selcount" title="当前筛选范围 = 已选文件夹 / 全库 − 排除">
+              <span className="hint scope-selcount" title="当前文件夹范围 = 已选文件夹 / 全库 − 排除">
                 {isExclude
                   ? `全库 − 排除 ${excludeTop.length} 个${carriedEx > 0 ? `（含子夹 ${carriedEx} 个）` : ''}`
                   : searching
@@ -940,7 +975,7 @@ export function ScopeControl({
             </div>
           </div>
 
-          <div className="folder-list">
+          <div className="folder-list" ref={listRef}>
             {!foldersLoaded && <div className="hint" style={{ padding: '10px 8px' }}>正在读取文件夹列表…</div>}
             {/* v0.7.50：库根目录行固定在最上方（sticky），不随文件夹列表滚动 */}
             {foldersLoaded && rootRowShown && renderFolderRow(rootRowShown, false)}

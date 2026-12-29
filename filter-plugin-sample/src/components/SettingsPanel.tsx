@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { GroupBucket, GroupDiag } from '../lib/filterCore'
 import type { ProbeResult } from '../lib/caps'
-import { HISTORY_ROWS_MAX, HISTORY_ROWS_MIN, type ClickMode, type ScopePinViews } from '../lib/settings'
+import { HISTORY_ROWS_MAX, HISTORY_ROWS_MIN, START_VIEW_OPTIONS, type ClickMode, type ScopePinViews, type StartView } from '../lib/settings'
 import type { HygieneItem } from '../lib/tags'
 import { DEFAULT_PICK_NAME, MAX_PICK_LISTS, type PickListDef } from '../lib/pickLists'
 import {
@@ -144,6 +144,8 @@ export function SettingsPanel({
   onChangeIncludeSub,
   historyRows,
   onChangeHistoryRows,
+  startView,
+  onChangeStartView,
   tagSort,
   groups,
   onSetActivePreset,
@@ -188,6 +190,9 @@ export function SettingsPanel({
   /* ── v0.7.52 历史区展开行数（2–30，默认 10） ── */
   historyRows: number
   onChangeHistoryRows: (n: number) => void
+  /* ── v0.7.54 启动时右侧主视图默认打开哪个视图 ── */
+  startView: StartView
+  onChangeStartView: (v: StartView) => void
   /* ── v0.7.7 标签排序 ── */
   tagSort: TagSortState
   groups: GroupBucket[]
@@ -266,6 +271,32 @@ export function SettingsPanel({
               管三件事：缩略图 → 单图、单图里双击图片 → 回缩略图、文件夹卡片 → 进入文件夹。
               「双击」模式下单击缩略图 = <b>选中</b>（Ctrl+单击加选、Shift+单击范围选），双击才进图；
               切到「单击」后点一下就进图，选中改由 Ctrl+单击 或右键触发。
+            </div>
+          </div>
+
+          {/* v0.7.54：启动时右侧主视图默认打开哪个视图（筛选 / 看图 / 文件夹 / 挑选单） */}
+          <div className="set-sec set-start-view" data-start-view={startView}>
+            <div className="set-title">启动时默认视图</div>
+            <div className="set-row">
+              <span className="hint">启动时，右侧主视图默认打开</span>
+              <div className="scope-side-mode" role="group" aria-label="启动时默认视图">
+                {START_VIEW_OPTIONS.map((o) => (
+                  <button
+                    type="button"
+                    key={o.key}
+                    className={startView === o.key ? 'on' : ''}
+                    aria-pressed={startView === o.key}
+                    data-start-view-btn={o.key}
+                    onClick={() => onChangeStartView(o.key)}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="set-tip">
+              每次启动插件（或重开窗口）时右侧主视图先打开这里选的视图；<b>默认是「筛选」</b>（老行为）。
+              启动后仍可随时用顶栏的「筛选 / 看图 / 文件夹 / 挑选单」切换，不会改动这个设置。
             </div>
           </div>
 

@@ -583,7 +583,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await openPanel()
   ok('面板出现文件夹树', (await page.locator('.folder-row').count()) >= 3)
   // 2026-11-28：面板头部不再重复显示范围摘要（「2 个文件夹（并集）」/ 完整路径），只留标题
-  eq('面板头只有「筛选范围」，不重复范围数据', (await page.locator('.scope-panel-head').innerText()).trim(), '筛选范围')
+  eq('面板头只有「文件夹范围」，不重复范围数据', (await page.locator('.scope-panel-head').innerText()).trim(), '文件夹范围')
   const caretCss = await page.evaluate(() => ({
     树三角: parseFloat(getComputedStyle(document.querySelector('.folder-carets')).fontSize),
     分组三角: parseFloat(getComputedStyle(document.querySelector('.fold')).fontSize),
@@ -3984,10 +3984,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   ok('面板高 = 视口-50（v0.7.21 延伸到底，原为 min(700, 视口-44)）', Math.abs(panelBox.height - wantH32) <= 2, `${Math.round(panelBox.height)} vs ${wantH32}（视口 ${vh32}）`)
 
   const headRowTxt = (await page.locator('.scope-head-row').innerText()).replace(/\s+/g, ' ')
-  /* v0.7.47：第 1 行 = 筛选范围 + 5 个排序按钮；全库挪到第 4 行、含子文件夹挪进设置、当前夹按钮移除 */
+  /* v0.7.47：第 1 行 = 筛选范围（v0.7.54 改名 文件夹范围）+ 5 个排序按钮；全库挪到第 4 行、含子文件夹挪进设置、当前夹按钮移除 */
   ok(
-    'v0.7.47 第 1 行 = 筛选范围 + 5 枚排序按钮（无「排序」二字）',
-    /筛选范围/.test(headRowTxt) &&
+    'v0.7.47 第 1 行 = 文件夹范围（v0.7.54 改名）+ 5 枚排序按钮（无「排序」二字）',
+    /文件夹范围/.test(headRowTxt) &&
       /主程序/.test(headRowTxt) &&
       /手动/.test(headRowTxt) &&
       /最近/.test(headRowTxt) &&
@@ -7328,8 +7328,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   }
   const head54 = await page.locator('.scope-head-row').innerText()
   ok(
-    '54a 第 1 行 = 筛选范围 + 5 个排序按钮；没有「排序」字样 / 全库 / 含子文件夹',
-    /筛选范围/.test(head54) &&
+    '54a 第 1 行 = 文件夹范围（v0.7.54 改名）+ 5 个排序按钮；没有「排序」字样 / 全库 / 含子文件夹',
+    /文件夹范围/.test(head54) &&
       (await page.locator('.scope-head-row .scope-sort-btn').count()) === 5 &&
       !/排序/.test(head54) && !/全库/.test(head54) && !/含子文件夹/.test(head54),
     head54.replace(/\s+/g, ' '),
@@ -8961,6 +8961,223 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     localStorage.removeItem('__pc_store__:saved-scope')
   })
   if ((await page.locator('.scope-panel').count()) > 0) await page.keyboard.press('Escape')
+  await wait(200)
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 63. v0.7.54：单选下鼠标滚轮切文件夹 / 「文件夹范围」标题 / 名称·数量合并 chip / 启动时默认视图
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 63. v0.7.54（滚轮切夹 / 文件夹范围标题 / 合并排序 chip / 启动默认视图） ==')
+  const navFolders63 = [
+    { id: '1', name: '01-参考库', parentId: '0', fileCount: 300, inTrash: false },
+    { id: 'n01', name: '导航一号', parentId: '1', fileCount: 30, inTrash: false },
+    { id: 'n02', name: '导航二号', parentId: '1', fileCount: 20, inTrash: false },
+    { id: 'n03', name: '导航三号', parentId: '1', fileCount: 10, inTrash: false },
+  ]
+  const sortPresets63 = {
+    activeId: 'default',
+    presets: [
+      { id: 'default', name: '默认', key: 'order', dir: 'asc', groupOrder: [], tagOrder: {}, builtin: true },
+      { id: 'p1', name: '名称顺序', key: 'name', dir: 'asc', groupOrder: [], tagOrder: {} },
+      { id: 'p2', name: '名称倒序', key: 'name', dir: 'desc', groupOrder: [], tagOrder: {} },
+      { id: 'p3', name: '数量顺序', key: 'count', dir: 'asc', groupOrder: [], tagOrder: {} },
+      { id: 'p4', name: '数量倒序', key: 'count', dir: 'desc', groupOrder: [], tagOrder: {} },
+    ],
+  }
+  await page.evaluate(({ fs, ts }) => {
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith('__pc_store__:')) localStorage.removeItem(k)
+    }
+    localStorage.setItem('__f44_folders', JSON.stringify(fs))
+    localStorage.setItem('__pc_store__:settings', JSON.stringify({ tagSort: ts, startView: 'filter' }))
+  }, { fs: navFolders63, ts: sortPresets63 })
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.getByRole('button', { name: '扫描', exact: true }).click()
+  await page.waitForFunction(() => /扫描完成|缓存已保存|缓存保存失败/.test(document.body.innerText), null, { timeout: 20000 })
+  await wait(800)
+  await page.locator('.view-switch button', { hasText: '筛选' }).click()
+  await wait(450)
+  const ensurePanel63 = async () => {
+    if ((await page.locator('.scope-panel').count()) === 0) {
+      await page.locator('.scope-caret').click()
+      await page.waitForSelector('.scope-panel')
+    }
+    await wait(250)
+  }
+  await ensurePanel63()
+  const cur63 = async () => {
+    const j = JSON.parse((await page.evaluate(() => window.__readKey('saved-scope'))) || 'null')
+    if (!j) return null
+    return j.kind === 'folders' ? j.ids.join(',') : 'all:' + (j.exclude || []).join(',')
+  }
+  const single63 = page.locator('.scope-bulk-row input[data-single="1"]')
+  const onRow63 = () =>
+    page.evaluate(() => [...document.querySelectorAll('.scope-panel .folder-row-wrap.on')].map((x) => x.dataset.folderId))
+
+  /* 63a 面板左上角标题：「文件夹范围」 */
+  eq('63a 左侧面板左上角标题 = 「文件夹范围」（不再是「筛选范围」）', (await page.locator('.scope-panel-head').innerText()).trim(), '文件夹范围')
+
+  /* 63b/63c 单选 + 鼠标在文件夹显示区滚动切夹 */
+  await single63.check()
+  await wait(300)
+  await page.evaluate(() => document.activeElement && document.activeElement.blur())
+  const listBox63 = await page.locator('.scope-panel .folder-list').boundingBox()
+  const hoverX63 = Math.round(listBox63.x + listBox63.width / 2)
+  const hoverY63 = Math.round(listBox63.y + Math.min(listBox63.height / 2, 100))
+  await page.mouse.move(hoverX63, hoverY63)
+  await page.mouse.wheel(0, 120)
+  await wait(300)
+  const w1_63 = await cur63()
+  await page.mouse.wheel(0, 120)
+  await wait(300)
+  const w2_63 = await cur63()
+  ok(
+    '63b 勾「单选」后在文件夹显示区向下滚：全库 → n01 → n02（一次一格）',
+    w1_63 === 'n01' && w2_63 === 'n02' && (await onRow63()).join(',') === 'n02',
+    `${w1_63} / ${w2_63} / ${JSON.stringify(await onRow63())}`,
+  )
+  await page.mouse.wheel(0, -120)
+  await wait(300)
+  const w3_63 = await cur63()
+  await page.mouse.wheel(0, -120)
+  await wait(300)
+  const w4_63 = await cur63()
+  ok('63c 向上滚：n02 → n01 → 循环回 n03（到头环绕）', w3_63 === 'n01' && w4_63 === 'n03', `${w3_63} / ${w4_63}`)
+  /* 快速连滚两格只切一格（140ms 冷却）：先等冷却过掉，再连续发两次 wheel */
+  await wait(260)
+  await page.mouse.wheel(0, -120)
+  await page.mouse.wheel(0, -120)
+  await wait(350)
+  const w5_63 = await cur63()
+  ok('63c 同一次滚动手势连发两格只切一格（冷却 140ms 内被忽略）：n03 → n02（不是 n01）', w5_63 === 'n02', String(w5_63))
+  /* 取消单选后滚轮不再切夹 */
+  await single63.uncheck()
+  await wait(300)
+  const wUn63 = await cur63()
+  await page.mouse.wheel(0, 120)
+  await wait(300)
+  ok('63c 取消「单选」后在列表上滚动不再切文件夹（范围仍是 n02）', wUn63 === 'n02' && (await cur63()) === 'n02', String(await cur63()))
+
+  /* 63d 筛选页顶部标签排序 chip：名称 / 数量 各合成一个（点一下切方向）；默认保留；设置里仍列全部方案 */
+  /* 左面板还开着时会盖住顶部工具栏的 chip（z-index 高）——先关掉面板再点 */
+  if ((await page.locator('.scope-panel').count()) > 0) await page.keyboard.press('Escape')
+  await wait(250)
+  const chips63 = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.toolbar .sort-presets .sort-chip')].map((b) => ({
+        t: (b.innerText || '').trim(),
+        on: b.classList.contains('on'),
+        key: b.getAttribute('data-sort-key'),
+        dir: b.getAttribute('data-dir'),
+      })),
+    )
+  const init63 = await chips63()
+  ok(
+    '63d 顶部 chip：默认 | 名称↑ | 数量↑（原 5 个方案里的 名称顺序/名称倒序 合为 名称 一个、数量顺序/数量倒序 合为 数量 一个）',
+    init63.length === 3 && init63[0].t === '默认' && init63[0].on === true &&
+      init63[1].t === '名称↑' && init63[1].key === 'name' && init63[1].dir === 'asc' &&
+      init63[2].t === '数量↑' && init63[2].key === 'count' && init63[2].dir === 'asc',
+    JSON.stringify(init63),
+  )
+  const sort63 = async () => JSON.parse((await page.evaluate(() => window.__readKey('settings'))) || '{}').tagSort
+  await page.locator('.toolbar .sort-presets .sort-chip[data-sort-key="name"]').click()
+  await wait(350)
+  const n1_63 = await chips63()
+  const st1_63 = await sort63()
+  ok('63d 点「名称↑」→ 启用名称方案（名称↑ 高亮，activeId=p1）', n1_63[1].on === true && n1_63[1].t === '名称↑' && st1_63.activeId === 'p1', JSON.stringify({ n: n1_63[1], a: st1_63.activeId }))
+  await page.locator('.toolbar .sort-presets .sort-chip[data-sort-key="name"]').click()
+  await wait(350)
+  const n2_63 = await chips63()
+  const st2_63 = await sort63()
+  const p1_63 = (st2_63.presets || []).find((x) => x.id === 'p1')
+  ok(
+    '63d 再点一次「名称」→ 原地切成 名称↓（chip 文字变 名称↓、data-dir=desc，p1.dir=desc；不新增方案）',
+    n2_63[1].on === true && n2_63[1].t === '名称↓' && n2_63[1].dir === 'desc' && Boolean(p1_63) && p1_63.dir === 'desc' && n2_63.length === 3 && (st2_63.presets || []).length === 5,
+    JSON.stringify({ chip: n2_63[1], p1: p1_63 && p1_63.dir, pres: (st2_63.presets || []).length }),
+  )
+  await page.locator('.toolbar .sort-presets .sort-chip[data-sort-key="count"]').click()
+  await wait(350)
+  const c1_63 = await chips63()
+  await page.locator('.toolbar .sort-presets .sort-chip[data-sort-key="count"]').click()
+  await wait(350)
+  const c2_63 = await chips63()
+  const st3_63 = await sort63()
+  const p3_63 = (st3_63.presets || []).find((x) => x.id === 'p3')
+  ok(
+    '63d 点「数量」：先启用 数量↑（p3），再点一下切 数量↓（p3.dir=desc）；顶部始终只 3 个 chip',
+    c1_63[2].on === true && c1_63[2].t === '数量↑' && c1_63.length === 3 &&
+      c2_63[2].on === true && c2_63[2].t === '数量↓' && Boolean(p3_63) && p3_63.dir === 'desc',
+    JSON.stringify({ c1: c1_63[2], c2: c2_63[2], p3: p3_63 && p3_63.dir }),
+  )
+  await page.locator('.toolbar .sort-presets .sort-chip', { hasText: '默认' }).click()
+  await wait(300)
+  ok('63d 点「默认」仍按原样切回默认方案（默认 chip 高亮，方案数不变）', (await chips63())[0].on === true && (await sort63()).activeId === 'default', JSON.stringify((await chips63())[0]))
+
+  /* 63e 设置里仍列出全部 5 个方案（改名/删除入口不丢） */
+  const openSet63 = async () => {
+    if ((await page.locator('.scope-panel').count()) > 0) await page.keyboard.press('Escape')
+    await wait(200)
+    await page.locator('.topbar-right [aria-label="设置"]').click()
+    await page.waitForSelector('.settings')
+    await wait(250)
+  }
+  const closeSet63 = async () => {
+    await page.locator('.settings').getByRole('button', { name: '关闭' }).click()
+    await wait(350)
+  }
+  await openSet63()
+  const setChips63 = (await page.locator('.settings .sort-presets .sort-chip').allInnerTexts()).map((x) => x.trim())
+  ok(
+    '63e 设置面板里 5 个方案都在（默认 / 名称顺序 / 名称倒序 / 数量顺序 / 数量倒序）——合并只作用于筛选页顶部',
+    setChips63.length === 5 && ['默认', '名称顺序', '名称倒序', '数量顺序', '数量倒序'].every((n) => setChips63.includes(n)),
+    JSON.stringify(setChips63),
+  )
+
+  /* 63f 设置里「启动时默认视图」：四选一（筛选/看图/文件夹/挑选单），落盘 settings.startView，启动按它打开 */
+  const svBtns63 = (await page.locator('.settings .set-start-view .scope-side-mode button').allInnerTexts()).map((x) => x.trim())
+  const svOn63 = () => page.locator('.settings .set-start-view .scope-side-mode button.on').innerText()
+  ok(
+    '63f 设置里新增「启动时默认视图」：四段 筛选 | 看图 | 文件夹 | 挑选单，默认高亮「筛选」',
+    svBtns63.join('|') === '筛选|看图|文件夹|挑选单' && (await svOn63()).trim() === '筛选',
+    JSON.stringify({ svBtns63, on: (await svOn63()).trim() }),
+  )
+  const reload63 = async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+    await page.waitForSelector('.topbar', { timeout: 15000 })
+    await wait(900)
+  }
+  const viewOn63 = async () => (await page.locator('.view-switch button.on').innerText()).trim()
+  await page.locator('.settings .set-start-view button[data-start-view-btn="grid"]').click()
+  await wait(400)
+  const svSaved63 = JSON.parse((await page.evaluate(() => window.__readKey('settings'))) || '{}').startView
+  const toast63 = await page.locator('.toast').innerText().catch(() => '')
+  ok('63f 选「看图」→ settings.startView=grid，提示写明下次启动生效', svSaved63 === 'grid' && /启动时默认视图：看图/.test(toast63), `${svSaved63} / ${toast63}`)
+  await closeSet63()
+  await reload63()
+  ok('63f 重载（启动）后右侧主视图直接是「看图」（顶栏高亮看图）', (await viewOn63()) === '看图', await viewOn63())
+  await openSet63()
+  await page.locator('.settings .set-start-view button[data-start-view-btn="folders"]').click()
+  await wait(400)
+  await closeSet63()
+  await reload63()
+  ok('63f 改成「文件夹」→ 重载后启动在「文件夹」视图', (await viewOn63()) === '文件夹', await viewOn63())
+  await openSet63()
+  await page.locator('.settings .set-start-view button[data-start-view-btn="picks"]').click()
+  await wait(400)
+  await closeSet63()
+  await reload63()
+  ok('63f 改成「挑选单」→ 重载后启动在「挑选单」视图', (await viewOn63()) === '挑选单', await viewOn63())
+  await openSet63()
+  await page.locator('.settings .set-start-view button[data-start-view-btn="filter"]').click()
+  await wait(400)
+  await closeSet63()
+  await reload63()
+  ok('63f 改回「筛选」→ 重载后启动回「筛选」视图（默认）', (await viewOn63()) === '筛选', await viewOn63())
+  await page.evaluate(() => {
+    localStorage.removeItem('__f44_folders')
+    localStorage.removeItem('__pc_store__:recent-folders')
+  })
   await wait(200)
 
   /* 收尾 */

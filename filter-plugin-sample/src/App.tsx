@@ -84,8 +84,10 @@ import {
   HISTORY_ROWS_MIN,
   loadSettings,
   saveSettings,
+  START_VIEW_OPTIONS,
   type ClickMode,
   type ScopePinViews,
+  type StartView,
 } from './lib/settings'
 import {
   readEntryDetail,
@@ -285,6 +287,8 @@ export default function App() {
   const [historyRows, setHistoryRows] = useState(10)
   /** 常驻面板固定在哪一侧（默认左 = 老行为） */
   const [scopePinSide, setScopePinSide] = useState<'left' | 'right'>('left')
+  /** v0.7.54：启动时右侧主视图默认打开哪个视图（设置里选，默认筛选；启动时应用到 view） */
+  const [startView, setStartView] = useState<StartView>('filter')
   /** 当前这张图的宿主详情（description / size / 时间等只有宿主有，扫描缓存里没有） */
   const [viewerDetail, setViewerDetail] = useState<EntryDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
@@ -447,6 +451,7 @@ export default function App() {
           scopeSingle: false,
           historyRows: 10,
           scopePinSide: 'left' as const,
+          startView: 'filter' as const,
         })),
         loadRecentTags().catch(() => [] as string[]),
         readImpressionFolders().catch(() => [] as string[]),
@@ -466,6 +471,9 @@ export default function App() {
       setScopeSingle(prefs.scopeSingle)
       setHistoryRows(prefs.historyRows)
       setScopePinSide(prefs.scopePinSide)
+      setStartView(prefs.startView)
+      // v0.7.54：启动时按设置打开默认视图（筛选 / 看图 / 文件夹 / 挑选单）
+      setView(prefs.startView)
       setTagSort(prefs.tagSort)
       setRecentTagIds(recentTags)
       setImpressionFolders(impressionList)
@@ -1471,6 +1479,13 @@ export default function App() {
     notify(side === 'right' ? '范围面板常驻位置：右侧' : '范围面板常驻位置：左侧')
   }, [notify])
 
+  /** v0.7.54：启动时默认视图（筛选 / 看图 / 文件夹 / 挑选单）；下次启动生效，当前视图不跳 */
+  const changeStartView = useCallback((v: StartView) => {
+    setStartView(v)
+    const label = START_VIEW_OPTIONS.find((o) => o.key === v)?.label ?? v
+    notify(`启动时默认视图：${label}（下次启动生效）`)
+  }, [notify])
+
   /** v0.7.49：置顶/取消置顶文件夹（最多 50 个；顺序 = 加入顺序，新加的排最后） */
   const togglePinnedFolder = useCallback((id: string) => {
     setPinnedFolders((prev) => {
@@ -1585,8 +1600,8 @@ export default function App() {
   // 设置落盘：所有字段一起写；只在 ready 之后写，避免启动阶段拿默认值覆盖已存的设置
   useEffect(() => {
     if (phase !== 'ready') return
-    void saveSettings({ clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, scopePinnedFolders: pinnedFolders, scopeExpandedFolders: expandedFolders, scopeSingle, historyRows, scopePinSide }).catch(() => {})
-  }, [clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, pinnedFolders, expandedFolders, scopeSingle, historyRows, scopePinSide, phase])
+    void saveSettings({ clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, scopePinnedFolders: pinnedFolders, scopeExpandedFolders: expandedFolders, scopeSingle, historyRows, scopePinSide, startView }).catch(() => {})
+  }, [clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, pinnedFolders, expandedFolders, scopeSingle, historyRows, scopePinSide, startView, phase])
 
   useEffect(() => {
     if (phase !== 'ready') return
@@ -1675,6 +1690,61 @@ export default function App() {
     [notify],
   )
 
+
+  /* v0.7.54：筛选页顶部 chip：名称 / 数量 各合成一个（点一下在 顺序↑ / 倒序↓ 间切换，同文件夹排序的手感）；
+     其余方案（内置「默认」、手动排序、以及「我的排序」这类非名称/数量规则）仍按各自方案名平铺。
+     合并只作用于筛选页顶部这一排；设置面板和打标签面板仍列出全部方案（改名/删除还在那里）。 */
+  const toolbarSortChips = useMemo(() => {
+    type Chip = {
+      id: string
+      label: string
+      title: string
+      active: boolean
+      sortKey?: string
+      dir?: 'asc' | 'desc'
+      onClick: () => void
+    }
+    const out: Chip[] = []
+    const doneKeys = new Set<string>()
+    for (const p of tagSort.presets) {
+      const mergeable = !p.builtin && (p.key === 'name' || p.key === 'count')
+      if (mergeable) {
+        if (doneKeys.has(p.key)) continue
+        doneKeys.add(p.key)
+        const group = tagSort.presets.filter((x) => !x.builtin && x.key === p.key)
+        const activeOne = group.find((x) => x.id === tagSort.activeId) ?? group[0]
+        const base = p.key === 'name' ? '名称' : '数量'
+        const dir: 'asc' | 'desc' = activeOne.dir === 'desc' ? 'desc' : 'asc'
+        out.push({
+          id: activeOne.id,
+          label: `${base}${dir === 'asc' ? '↑' : '↓'}`,
+          title: `标签排序：${base}（当前${dir === 'asc' ? '顺序 ↑' : '倒序 ↓'}；再点一下切换 顺序/倒序）`,
+          active: activeOne.id === tagSort.activeId,
+          sortKey: p.key,
+          dir,
+          onClick: () => {
+            if (activeOne.id === tagSort.activeId) {
+              setTagSort((st) => ({
+                ...st,
+                presets: st.presets.map((x) => (x.id === activeOne.id ? { ...x, dir: x.dir === 'asc' ? 'desc' : 'asc' } : x)),
+              }))
+            } else {
+              setActivePreset(activeOne.id)
+            }
+          },
+        })
+        continue
+      }
+      out.push({
+        id: p.id,
+        label: p.name,
+        title: `标签排序：${p.name}（${sortLabel(p)}）`,
+        active: p.id === tagSort.activeId,
+        onClick: () => setActivePreset(p.id),
+      })
+    }
+    return out
+  }, [tagSort, setActivePreset])
 
   const enterFolder = useCallback((id: string) => {
     setFolderId(id)
@@ -3486,17 +3556,22 @@ export default function App() {
             </label>
             {/* v0.7.16 回滚：方案名平铺成 chip，点哪个就用哪个（用户这里有自定义的「倒数」等方案，
                 收成翻面按钮后换方案要开设置面板，反而难用）。新增/编辑方案仍在设置面板。 */}
-            <div className="sort-presets toolbar-presets" title="标签排序方案（点一个即切换；新增/编辑在设置面板）">
-              {presets.map((p) => (
+            <div
+              className="sort-presets toolbar-presets"
+              title="标签排序方案（点一个即切换；名称 / 数量 点一下在顺序/倒序间切换；新增/编辑在设置面板）"
+            >
+              {toolbarSortChips.map((c) => (
                 <button
                   type="button"
-                  key={p.id}
-                  className={`sort-chip${p.id === tagSort.activeId ? ' on' : ''}`}
-                  aria-pressed={p.id === tagSort.activeId}
-                  onClick={() => setActivePreset(p.id)}
-                  title={`标签排序：${p.name}（${sortLabel(p)}）`}
+                  key={c.id}
+                  className={`sort-chip${c.active ? ' on' : ''}`}
+                  aria-pressed={c.active}
+                  data-sort-key={c.sortKey}
+                  data-dir={c.dir}
+                  onClick={c.onClick}
+                  title={c.title}
                 >
-                  {p.name}
+                  {c.label}
                 </button>
               ))}
             </div>
@@ -3864,6 +3939,8 @@ export default function App() {
           onChangeScopePinSide={changeScopePinSide}
           historyRows={historyRows}
           onChangeHistoryRows={changeHistoryRows}
+          startView={startView}
+          onChangeStartView={changeStartView}
           onToggleScopePin={(on) => {
             setScopePin(on)
             notify(

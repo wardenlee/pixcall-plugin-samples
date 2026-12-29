@@ -83,7 +83,18 @@ export interface Settings {
   historyRows: number
   /** v0.7.52：常驻面板固定在哪一侧（左 / 右）；默认左（老行为） */
   scopePinSide: 'left' | 'right'
+  /** v0.7.54：启动时右侧主视图默认打开哪个视图（筛选 / 看图 / 文件夹 / 挑选单）；默认筛选 */
+  startView: StartView
 }
+
+/** v0.7.54：启动时默认视图（右侧主视图） */
+export type StartView = 'filter' | 'grid' | 'folders' | 'picks'
+export const START_VIEW_OPTIONS: { key: StartView; label: string }[] = [
+  { key: 'filter', label: '筛选' },
+  { key: 'grid', label: '看图' },
+  { key: 'folders', label: '文件夹' },
+  { key: 'picks', label: '挑选单' },
+]
 
 /** v0.7.52：历史区行数范围（折叠固定 2 行） */
 export const HISTORY_ROWS_MIN = 2
@@ -110,6 +121,7 @@ export const DEFAULT_SETTINGS: Settings = {
   scopeSingle: false,
   historyRows: DEFAULT_HISTORY_ROWS,
   scopePinSide: 'left',
+  startView: 'filter',
 }
 
 const SETTINGS_KEY = 'settings'
@@ -132,6 +144,7 @@ function fresh(): Settings {
     scopeSingle: false,
     historyRows: DEFAULT_HISTORY_ROWS,
     scopePinSide: 'left',
+    startView: 'filter',
   }
 }
 
@@ -217,6 +230,11 @@ export async function loadSettings(): Promise<Settings> {
       scopeSingle: o.scopeSingle === true,
       historyRows: clampHistoryRows(o.historyRows),
       scopePinSide: o.scopePinSide === 'right' ? 'right' : 'left',
+      // v0.7.54：启动时默认视图（老数据没有 → 默认「筛选」）
+      startView:
+        o.startView === 'grid' || o.startView === 'folders' || o.startView === 'picks'
+          ? o.startView
+          : 'filter',
     }
   } catch {
     return fresh()
