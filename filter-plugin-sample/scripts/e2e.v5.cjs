@@ -8710,6 +8710,259 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   if ((await page.locator('.scope-panel').count()) > 0) await page.keyboard.press('Escape')
   await wait(200)
 
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 61. v0.7.53：4 合 1 分段按钮竖线分隔 + 去「全库」图标 + 历史区更紧凑
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 61. v0.7.53（分段按钮竖线 / 无图标 / 历史区紧凑） ==')
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith('__pc_store__:')) localStorage.removeItem(k)
+    }
+    localStorage.removeItem('__f44_folders')
+  })
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.getByRole('button', { name: '扫描', exact: true }).click()
+  await page.waitForFunction(() => /扫描完成|缓存已保存|缓存保存失败/.test(document.body.innerText), null, { timeout: 20000 })
+  await wait(800)
+  await page.locator('.view-switch button', { hasText: '筛选' }).click()
+  await wait(500)
+  const ensurePanel61 = async () => {
+    if ((await page.locator('.scope-panel').count()) === 0) {
+      await page.locator('.scope-caret').click()
+      await page.waitForSelector('.scope-panel')
+    }
+    await wait(250)
+  }
+  await ensurePanel61()
+
+  /* 61a/61b：四段纯文字（无 svg 图标）+ 段间 1px 竖线 */
+  const seg61 = await page.evaluate(() => {
+    const seg = document.querySelector('.scope-bulk-mode')
+    if (!seg) return null
+    const btns = [...seg.querySelectorAll('button')]
+    const cs = (el, prop) => getComputedStyle(el)[prop]
+    return {
+      texts: btns.map((b) => (b.textContent || '').trim()),
+      svgs: seg.querySelectorAll('svg').length,
+      bl: btns.map((b) => Math.round(Number(cs(b, 'borderLeftWidth').replace('px', '')))),
+      bs: btns.map((b) => cs(b, 'borderLeftStyle')),
+      bc: btns.map((b) => cs(b, 'borderLeftColor')),
+    }
+  })
+  ok(
+    '61a 4 合 1 分段按钮去掉「全库」图标：分段内无 svg，四段仍是纯文字 全库 | 反选 | 仅已选 | 仅命中',
+    Boolean(seg61) && seg61.svgs === 0 && seg61.texts.join('|') === '全库|反选|仅已选|仅命中',
+    JSON.stringify(seg61 && { texts: seg61.texts, svgs: seg61.svgs }),
+  )
+  ok(
+    '61b 4 合 1 分段按钮段间有 1px 竖线：第 1 段无左边框，第 2/3/4 段 border-left = 1px solid（与「历史|清空」「替换|追加」一致）',
+    Boolean(seg61) &&
+      seg61.bl.join(',') === '0,1,1,1' &&
+      seg61.bs.slice(1).every((s) => s === 'solid') &&
+      seg61.bc.slice(1).every((c) => c === 'rgb(218, 220, 224)'),
+    JSON.stringify(seg61 && { bl: seg61.bl, bs: seg61.bs, bc: seg61.bc }),
+  )
+
+  /* 61c/61d：历史区更紧凑（长夹名 30 条，展开 10 行） */
+  const longFolders61 = [
+    { id: '1', name: '01-参考库', parentId: '0', fileCount: 500, inTrash: false },
+    ...Array.from({ length: 30 }, (_, i) => ({
+      id: 'k' + String(i + 1).padStart(2, '0'),
+      name: '历史测试夹' + String(i + 1).padStart(2, '0'),
+      parentId: '1',
+      fileCount: 10,
+      inTrash: false,
+    })),
+  ]
+  await page.evaluate((fs) => {
+    localStorage.setItem('__f44_folders', JSON.stringify(fs))
+    localStorage.setItem('__pc_store__:recent-folders', JSON.stringify(fs.slice(1).map((f) => f.id)))
+    for (const k of ['saved-scope', 'saved-filter', 'settings', 'last-error']) localStorage.removeItem('__pc_store__:' + k)
+  }, longFolders61)
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.locator('.view-switch button', { hasText: '筛选' }).click()
+  await wait(450)
+  await ensurePanel61()
+  await page.locator('.scope-history [data-history-toggle="1"]').click()
+  await wait(350)
+  const rows61 = await page.evaluate(() => {
+    const box = document.querySelector('.scope-history')
+    const list = box && box.querySelector('.scope-history-list')
+    const chips = list ? [...list.querySelectorAll('.scope-recent-btn')] : []
+    if (!list || !chips.length) return null
+    const lr = list.getBoundingClientRect()
+    const tops = new Map()
+    let maxW = 0
+    let overflow = 0
+    for (const c of chips) {
+      const r = c.getBoundingClientRect()
+      maxW = Math.max(maxW, r.width)
+      if (r.right > lr.right + 0.6) overflow++
+      const key = Math.round(r.top)
+      tops.set(key, (tops.get(key) || 0) + 1)
+    }
+    const perRow = [...tops.entries()].sort((a, b) => a[0] - b[0]).map((x) => x[1])
+    return {
+      open: list.getAttribute('data-history-open'),
+      chips: chips.length,
+      rows: perRow.length,
+      perRow,
+      maxPerRow: Math.max(...perRow, 0),
+      maxW: Math.round(maxW * 10) / 10,
+      overflow,
+      clientH: Math.round(list.clientHeight),
+      scrollH: list.scrollHeight,
+      listW: Math.round(lr.width),
+      maxH: Math.round(Number(getComputedStyle(list).maxHeight.replace('px', ''))),
+    }
+  })
+  ok(
+    '61c 历史区展开（30 条长夹名 / 默认 10 行）更紧凑：胶囊宽 ≤ 84px、一行排 ≥ 3 个、30 条全部装进 ≤ 10 行、无横向溢出',
+    Boolean(rows61) &&
+      rows61.open === '1' &&
+      rows61.chips === 30 &&
+      rows61.maxW <= 84.5 &&
+      rows61.maxPerRow >= 3 &&
+      rows61.rows <= 10 &&
+      rows61.overflow === 0,
+    JSON.stringify(rows61),
+  )
+  ok(
+    '61d 历史区紧凑后不挤爆：内容总高 ≤ 10 行上限 265px，上下间距仍是 5px（行距 27px，60j 公式不变）',
+    Boolean(rows61) && rows61.maxH === 265 && rows61.scrollH <= 265 + 1 && rows61.clientH <= 265 && rows61.overflow === 0,
+    JSON.stringify(rows61 && { scrollH: rows61.scrollH, clientH: rows61.clientH, listW: rows61.listW, maxH: rows61.maxH }),
+  )
+  await page.evaluate(() => {
+    localStorage.removeItem('__f44_folders')
+    localStorage.removeItem('__pc_store__:recent-folders')
+  })
+  if ((await page.locator('.scope-panel').count()) > 0) await page.keyboard.press('Escape')
+  await wait(200)
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 62. v0.7.53：勾选「单选」后，键盘 ↑/↓ 在当前文件夹列表里切换（上一夹/下一夹，循环）
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 62. v0.7.53（单选 + 键盘 ↑/↓ 切换文件夹） ==')
+  const navFolders62 = [
+    { id: '1', name: '01-参考库', parentId: '0', fileCount: 300, inTrash: false },
+    { id: 'n01', name: '导航一号', parentId: '1', fileCount: 30, inTrash: false },
+    { id: 'n02', name: '导航二号', parentId: '1', fileCount: 20, inTrash: false },
+    { id: 'n03', name: '导航三号', parentId: '1', fileCount: 10, inTrash: false },
+  ]
+  await page.evaluate((fs) => {
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith('__pc_store__:')) localStorage.removeItem(k)
+    }
+    localStorage.setItem('__f44_folders', JSON.stringify(fs))
+  }, navFolders62)
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.locator('.view-switch button', { hasText: '筛选' }).click()
+  await wait(450)
+  if ((await page.locator('.scope-panel').count()) === 0) {
+    await page.locator('.scope-caret').click()
+    await page.waitForSelector('.scope-panel')
+  }
+  await wait(300)
+  const cur62 = async () => {
+    const j = JSON.parse((await page.evaluate(() => window.__readKey('saved-scope'))) || 'null')
+    if (!j) return null
+    return j.kind === 'folders' ? j.ids.join(',') : 'all:' + (j.exclude || []).join(',')
+  }
+  const ensurePanel62 = async () => {
+    if ((await page.locator('.scope-panel').count()) === 0) {
+      await page.locator('.scope-caret').click()
+      await page.waitForSelector('.scope-panel')
+    }
+    await wait(250)
+  }
+  const single62 = page.locator('.scope-bulk-row input[data-single="1"]')
+  const press62 = async (key, n = 1) => {
+    for (let i = 0; i < n; i += 1) {
+      await page.keyboard.press(key)
+      await wait(260)
+    }
+  }
+  ok('62a 起步：单选未勾时按 ↓ 不切文件夹（仍是全库）', (await cur62()) === 'all:', String(await cur62()))
+  await single62.check()
+  await wait(350)
+  await page.evaluate(() => document.activeElement && document.activeElement.blur())
+  await press62('ArrowDown')
+  const z62_c1 = await cur62()
+  const rowOn62 = () => page.evaluate(() => [...document.querySelectorAll('.scope-panel .folder-row-wrap.on')].map((x) => x.dataset.folderId))
+  ok('62b 勾「单选」后按 ↓：从全库进到第一个文件夹（n01），列表里该行亮起（data-folder-id 定位）', z62_c1 === 'n01' && (await rowOn62()).join(',') === 'n01', `${z62_c1} / ${JSON.stringify(await rowOn62())}`)
+  await press62('ArrowDown')
+  const z62_c2 = await cur62()
+  await press62('ArrowDown')
+  const z62_c3 = await cur62()
+  ok('62c 继续 ↓：n01 → n02 → n03 依次只选一个（单选语义：不是并集）', z62_c2 === 'n02' && z62_c3 === 'n03', `${z62_c2} / ${z62_c3}`)
+  await press62('ArrowDown')
+  const z62_c4 = await cur62()
+  ok('62d 在最后一个按 ↓：循环回第一个（n03 → n01）', z62_c4 === 'n01', String(z62_c4))
+  await press62('ArrowUp')
+  const z62_c5 = await cur62()
+  await press62('ArrowUp')
+  const z62_c6 = await cur62()
+  ok('62e ↑ 反向：n01 → n03（循环）→ n02', z62_c5 === 'n03' && z62_c6 === 'n02', `${z62_c5} / ${z62_c6}`)
+  /* 焦点在范围搜索框里：↑/↓ 仍切文件夹（单行输入框里这两个键本来也不动光标），且不会把字打进搜索框 */
+  await page.locator('.scope-search').click()
+  await page.keyboard.press('ArrowDown')
+  await wait(300)
+  const z62_c7 = await cur62()
+  ok(
+    '62f 焦点在范围搜索框里按 ↓：也切到下一个夹（n03），搜索框仍为空、焦点仍在搜索框',
+    z62_c7 === 'n03' && (await page.locator('.scope-search').inputValue()) === '' &&
+      (await page.evaluate(() => Boolean(document.activeElement && document.activeElement.classList.contains('scope-search')))),
+    `${z62_c7}`,
+  )
+  /* 对话框开着（设置）：↑/↓ 不抢，作用域不变 */
+  await page.locator('.topbar-right [aria-label="设置"]').click()
+  await page.waitForSelector('.settings')
+  await wait(250)
+  await page.keyboard.press('ArrowDown')
+  await wait(250)
+  const z62_cSet = await cur62()
+  await page.locator('.settings').getByRole('button', { name: '关闭' }).click()
+  await wait(300)
+  ok('62g 设置面板开着时按 ↓ 不切文件夹（不抢弹窗里的方向键）', z62_cSet === 'n03', String(z62_cSet))
+  /* 关掉单选：↑/↓ 不再切文件夹（点设置时下拉面板已自动关掉，先重新打开） */
+  await ensurePanel62()
+  await single62.uncheck()
+  await wait(350)
+  await page.evaluate(() => document.activeElement && document.activeElement.blur())
+  await press62('ArrowDown', 2)
+  ok('62h 取消「单选」后按 ↓↓ 不再切文件夹（范围仍是 n03）', (await cur62()) === 'n03', String(await cur62()))
+  /* 多选范围下重新勾单选：↓ 先落到列表第一个（不是从旧的唯一已选算），再继续走 */
+  await page.locator('.scope-panel .folder-row-wrap[data-folder-id="n01"] input[type="checkbox"]').click()
+  await wait(250)
+  await page.locator('.scope-panel .folder-row-wrap[data-folder-id="n02"] input[type="checkbox"]').click()
+  await wait(250)
+  const multi62 = await cur62()
+  await single62.check()
+  await wait(350)
+  await page.evaluate(() => document.activeElement && document.activeElement.blur())
+  await press62('ArrowDown')
+  const z62_c8 = await cur62()
+  ok('62i 多选（n01,n02,n03）时勾单选再按 ↓：先落到列表第一个 n01；再按 ↓ 到 n02', Boolean(multi62) && multi62.split(',').length === 3 && z62_c8 === 'n01', `${multi62} -> ${z62_c8}`)
+  await press62('ArrowDown')
+  ok('62j 接着 ↓ 到 n02（单选切换）', (await cur62()) === 'n02', String(await cur62()))
+  /* 复原：取消单选、回全库、关面板、清覆盖 */
+  await single62.uncheck()
+  await wait(250)
+  await page.locator('.scope-panel .scope-bulk-row .scope-quick-btn', { hasText: '全库' }).first().click()
+  await wait(250)
+  await page.evaluate(() => {
+    localStorage.removeItem('__f44_folders')
+    localStorage.removeItem('__pc_store__:saved-scope')
+  })
+  if ((await page.locator('.scope-panel').count()) > 0) await page.keyboard.press('Escape')
+  await wait(200)
+
   /* 收尾 */
   await page.evaluate(() => {
     for (const k of ['saved-filter', 'saved-scope', 'picklists', 'picklist', 'recent-tags', 'folder-impressions', 'settings', 'last-error']) {

@@ -3368,6 +3368,19 @@ export default function App() {
     )
   }
 
+  /* v0.7.53：单选模式下 ↑/↓ 切换文件夹的可用条件 —— 看图/对比/挑选单弹层/任何对话框（设置、打标签、看板、探针、诊断、标签整理）开着时都不抢方向键
+     （看图里 ↑/↓ 是上一张/下一张，见 ImageViews；收起小条时上面已提前 return） */
+  const scopeArrowNav =
+    phase === 'ready' &&
+    viewerIdx === null &&
+    !compareOverlayOpen &&
+    !tagTarget &&
+    !boardTarget &&
+    !probeOpen &&
+    !settingsOpen &&
+    !hygieneOpen &&
+    !diagOpen
+
   return (
     <div
       className={`app${scopePinned ? ' has-scope-pin' : ''}${scopePinned && scopePinSide === 'right' ? ' has-scope-pin-right' : ''}`}
@@ -3418,6 +3431,7 @@ export default function App() {
           scopeSingle={scopeSingle}
           onChangeScopeSingle={changeScopeSingle}
           historyRows={historyRows}
+          arrowNavEnabled={scopeArrowNav}
         />
 
         <div className="metrics">

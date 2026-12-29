@@ -48,6 +48,7 @@ export function ScopeControl({
   scopeSingle,
   onChangeScopeSingle,
   historyRows,
+  arrowNavEnabled = false,
 }: {
   scope: Scope
   tree: FolderTree
@@ -97,6 +98,8 @@ export function ScopeControl({
   onChangeScopeSingle: (on: boolean) => void
   /** v0.7.52：历史区展开时显示的行数（2–30，来自设置） */
   historyRows: number
+  /** v0.7.53：单选模式下 ↑/↓ 键盘切换文件夹是否可用（App 按「没有弹窗/看图/收起」算出来） */
+  arrowNavEnabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -481,6 +484,7 @@ export function ScopeControl({
         key={pinnedRow ? `pin-${r.id}` : r.id}
         className={`folder-row-wrap${on ? ' on' : ''}${partial ? ' is-partial' : ''}${isExclRow ? ' is-excl' : ''}${pinnedRow ? ' is-pinned-row' : ''}${isRootRow ? ' is-root-fixed' : ''}`}
         data-partial={partial ? '1' : undefined}
+        data-folder-id={pinnedRow ? undefined : r.id}
         data-excluded={isExclRow ? '1' : undefined}
         data-pinned-row={pinnedRow ? '1' : undefined}
         data-root-row={isRootRow ? '1' : undefined}
@@ -559,6 +563,42 @@ export function ScopeControl({
     [rowsShown, rootRowShown],
   )
   const shownIdSet = useMemo(() => new Set(rowsShown.map((r) => r.id)), [rowsShown])
+
+  /* v0.7.53：勾选「单选」后，键盘 ↑/↓ 在当前显示出来的文件夹列表里切换（上一夹/下一夹，循环）。
+     顺序 = 树行视觉顺序（treeRowsShown，不含固定在最上面的库根行；置顶块是重复项不参与）。
+     当前已是单选某夹 → 从它往上下走；当前不是单选（全库 / 多选 / 排除）→ ↓ 选第一个、↑ 选最后一个。
+     输入框里不抢（搜索框除外：单行输入框里 ↑/↓ 本来也不移动光标）；弹窗/看图/收起由 App 用 arrowNavEnabled 挡住。 */
+  useEffect(() => {
+    if (!scopeSingle || !arrowNavEnabled) return
+    const onArrow = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing) return
+      const el = e.target as HTMLElement | null
+      const tag = el?.tagName
+      const inScopeSearch = Boolean(el && el.classList.contains('scope-search'))
+      if (!inScopeSearch && (tag === 'INPUT' || tag === 'TEXTAREA' || el?.isContentEditable)) return
+      const ids = treeRowsShown.map((r) => r.id)
+      if (ids.length === 0) return
+      e.preventDefault()
+      const cur = scope.kind === 'folders' && scope.ids.length === 1 ? scope.ids[0] : null
+      const at = cur ? ids.indexOf(cur) : -1
+      const down = e.key === 'ArrowDown'
+      const next = at < 0 ? (down ? ids[0] : ids[ids.length - 1]) : ids[(at + (down ? 1 : -1) + ids.length) % ids.length]
+      if (next === cur) return
+      onReplaceFolders([next])
+      // 面板开着/常驻时让新选中的夹滚到可见处（行在列表里才滚；找不到就忽略）
+      window.requestAnimationFrame(() => {
+        for (const node of document.querySelectorAll<HTMLElement>('.folder-row-wrap')) {
+          if (node.dataset.folderId === next) {
+            node.scrollIntoView({ block: 'nearest' })
+            break
+          }
+        }
+      })
+    }
+    window.addEventListener('keydown', onArrow)
+    return () => window.removeEventListener('keydown', onArrow)
+  }, [scopeSingle, arrowNavEnabled, treeRowsShown, scope, onReplaceFolders])
   const outsideRows = useMemo(() => {
     const out: { id: string; name: string; fileCount: number }[] = []
     if (!onlySelected || isExclude) return out
@@ -844,8 +884,7 @@ export function ScopeControl({
                   onClick={onSelectAll}
                   title="整库（不限制文件夹）"
                 >
-                  {/* v0.7.35：全库不带数量（顶部已有「总 N」） */}
-                  <IconLibrary size={13} />
+                  {/* v0.7.35：全库不带数量（顶部已有「总 N」）；v0.7.53：去掉图标，与其它分段按钮统一为纯文字 */}
                   <span>全库</span>
                 </button>
                 <button

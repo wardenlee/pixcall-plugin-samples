@@ -4168,3 +4168,35 @@ button {
   padding: 2px 6px;
   text-align: center;
 }
+
+/* ═══════ v0.7.53：4 合 1 分段按钮补回竖线分隔（去「全库」图标）+ 历史区更紧凑 ═══════ */
+/* 子按钮各自带 .scope-quick-btn/.scope-only/.scope-hit-only 的 border:none（优先级 (0,2,0)），
+   基类 `.scope-bulk-mode button + button`（(0,1,2)）与 `.scope-bulk-mode > button + button`（(0,1,2)）都压不过
+   → 用 (0,2,2) 的选择器补回段落之间的 1px 竖线（e2e 61b 验 border-left = 1px solid） */
+.scope-bulk-mode > button + button,
+.scope-bulk-mode > button + button.scope-quick-btn,
+.scope-bulk-mode > button + button.scope-only,
+.scope-bulk-mode > button + button.scope-hit-only {
+  border-left: 1px solid #dadce0;
+}
+/* 历史区紧凑：胶囊收窄到 84px、左右间距 4px、右侧「历史|清空」也收紧 → 列表可用宽度变大，
+   展开后一行能排 3–4 个；上下间距仍 5px（行距 27px 不变，max-height 公式继续成立） */
+.scope-recent.scope-history {
+  padding: 5px 6px;
+  gap: 4px;
+}
+.scope-history-list {
+  gap: 5px 4px;
+}
+.scope-history .scope-recent-btn {
+  max-width: 84px;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+/* 选中态在历史框里也要有紫底（v0.7.52 的 `.scope-history .scope-recent-btn { background:#fff }` 把它盖掉了） */
+.scope-history .scope-recent-btn.on {
+  background: #e9e7fd;
+}
+.scope-hist-mode button {
+  padding: 2px 6px;
+}
