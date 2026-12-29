@@ -8903,20 +8903,22 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   ok('62c 继续 ↓：n01 → n02 → n03 依次只选一个（单选语义：不是并集）', z62_c2 === 'n02' && z62_c3 === 'n03', `${z62_c2} / ${z62_c3}`)
   await press62('ArrowDown')
   const z62_c4 = await cur62()
-  ok('62d 在最后一个按 ↓：循环回第一个（n03 → n01）', z62_c4 === 'n01', String(z62_c4))
+  ok('62d 在最后一个按 ↓：停住不越界（仍是 n03，不绕回第一个）', z62_c4 === 'n03', String(z62_c4))
   await press62('ArrowUp')
   const z62_c5 = await cur62()
   await press62('ArrowUp')
   const z62_c6 = await cur62()
-  ok('62e ↑ 反向：n01 → n03（循环）→ n02', z62_c5 === 'n03' && z62_c6 === 'n02', `${z62_c5} / ${z62_c6}`)
+  await press62('ArrowUp')
+  const z62_c6b = await cur62()
+  ok('62e ↑ 反向：n03 → n02 → n01；到第一个再按 ↑ 停住（不绕到最后一个）', z62_c5 === 'n02' && z62_c6 === 'n01' && z62_c6b === 'n01', `${z62_c5} / ${z62_c6} / ${z62_c6b}`)
   /* 焦点在范围搜索框里：↑/↓ 仍切文件夹（单行输入框里这两个键本来也不动光标），且不会把字打进搜索框 */
   await page.locator('.scope-search').click()
   await page.keyboard.press('ArrowDown')
   await wait(300)
   const z62_c7 = await cur62()
   ok(
-    '62f 焦点在范围搜索框里按 ↓：也切到下一个夹（n03），搜索框仍为空、焦点仍在搜索框',
-    z62_c7 === 'n03' && (await page.locator('.scope-search').inputValue()) === '' &&
+    '62f 焦点在范围搜索框里按 ↓：也切到下一个夹（n01 → n02），搜索框仍为空、焦点仍在搜索框',
+    z62_c7 === 'n02' && (await page.locator('.scope-search').inputValue()) === '' &&
       (await page.evaluate(() => Boolean(document.activeElement && document.activeElement.classList.contains('scope-search')))),
     `${z62_c7}`,
   )
@@ -8929,18 +8931,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const z62_cSet = await cur62()
   await page.locator('.settings').getByRole('button', { name: '关闭' }).click()
   await wait(300)
-  ok('62g 设置面板开着时按 ↓ 不切文件夹（不抢弹窗里的方向键）', z62_cSet === 'n03', String(z62_cSet))
+  ok('62g 设置面板开着时按 ↓ 不切文件夹（不抢弹窗里的方向键）', z62_cSet === 'n02', String(z62_cSet))
   /* 关掉单选：↑/↓ 不再切文件夹（点设置时下拉面板已自动关掉，先重新打开） */
   await ensurePanel62()
   await single62.uncheck()
   await wait(350)
   await page.evaluate(() => document.activeElement && document.activeElement.blur())
   await press62('ArrowDown', 2)
-  ok('62h 取消「单选」后按 ↓↓ 不再切文件夹（范围仍是 n03）', (await cur62()) === 'n03', String(await cur62()))
+  ok('62h 取消「单选」后按 ↓↓ 不再切文件夹（范围仍是 n02）', (await cur62()) === 'n02', String(await cur62()))
   /* 多选范围下重新勾单选：↓ 先落到列表第一个（不是从旧的唯一已选算），再继续走 */
-  await page.locator('.scope-panel .folder-row-wrap[data-folder-id="n01"] input[type="checkbox"]').click()
+  await page.locator('.scope-panel .folder-row-wrap[data-folder-id="n03"] input[type="checkbox"]').click()
   await wait(250)
-  await page.locator('.scope-panel .folder-row-wrap[data-folder-id="n02"] input[type="checkbox"]').click()
+  await page.locator('.scope-panel .folder-row-wrap[data-folder-id="n01"] input[type="checkbox"]').click()
   await wait(250)
   const multi62 = await cur62()
   await single62.check()
@@ -9043,14 +9045,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await page.mouse.wheel(0, -120)
   await wait(300)
   const w4_63 = await cur63()
-  ok('63c 向上滚：n02 → n01 → 循环回 n03（到头环绕）', w3_63 === 'n01' && w4_63 === 'n03', `${w3_63} / ${w4_63}`)
+  ok('63c 向上滚：n02 → n01；到第一个再向上停住（不绕到最后一个）', w3_63 === 'n01' && w4_63 === 'n01', `${w3_63} / ${w4_63}`)
   /* 快速连滚两格只切一格（140ms 冷却）：先等冷却过掉，再连续发两次 wheel */
   await wait(260)
-  await page.mouse.wheel(0, -120)
-  await page.mouse.wheel(0, -120)
+  await page.mouse.wheel(0, 120)
+  await page.mouse.wheel(0, 120)
   await wait(350)
   const w5_63 = await cur63()
-  ok('63c 同一次滚动手势连发两格只切一格（冷却 140ms 内被忽略）：n03 → n02（不是 n01）', w5_63 === 'n02', String(w5_63))
+  ok('63c 同一次滚动手势连发两格只切一格（冷却 140ms 内被忽略）：n01 → n02（不是 n03）', w5_63 === 'n02', String(w5_63))
   /* 取消单选后滚轮不再切夹 */
   await single63.uncheck()
   await wait(300)
@@ -9179,6 +9181,129 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     localStorage.removeItem('__pc_store__:recent-folders')
   })
   await wait(200)
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 64. v0.7.55：含子文件夹时单选切换不跑偏（按最外层已选判断当前夹；到头停住）+ 看图页面也能切且即时生效
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 64. v0.7.55（单选切换：含子文件夹不跑偏 / 看图页面即时切换） ==')
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith('__pc_store__:')) localStorage.removeItem(k)
+    }
+    localStorage.removeItem('__f44_folders')
+    localStorage.setItem('__pc_store__:settings', JSON.stringify({ scopeSingle: true }))
+  })
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.getByRole('button', { name: '扫描', exact: true }).click()
+  await page.waitForFunction(() => /扫描完成|缓存已保存|缓存保存失败/.test(document.body.innerText), null, { timeout: 20000 })
+  await wait(800)
+  await page.locator('.view-switch button', { hasText: '筛选' }).click()
+  await wait(450)
+  const scope64 = async () => JSON.parse((await page.evaluate(() => window.__readKey('saved-scope'))) || 'null')
+  const openP64 = async () => {
+    if ((await page.locator('.scope-panel').count()) === 0) {
+      await page.locator('.scope-caret').click()
+      await page.waitForSelector('.scope-panel')
+    }
+    await wait(250)
+  }
+  const closeP64 = async () => {
+    if ((await page.locator('.scope-panel').count()) > 0) await page.keyboard.press('Escape')
+    await wait(250)
+  }
+  /* 64a 含子文件夹开着：选 F1（子树含 F1A）后按 ↓ 应到 F2，而不是卡在 F1 或跳到范围外 */
+  await openP64()
+  await page.evaluate(() => document.activeElement && document.activeElement.blur())
+  await page.keyboard.press('ArrowDown')
+  await wait(320)
+  const sc1_64 = await scope64()
+  ok(
+    '64a 含子文件夹开：↓ 选 F1（scope.ids 含 F1 + 子夹 F1A，最外层只 1 个）',
+    Boolean(sc1_64) && sc1_64.kind === 'folders' && sc1_64.ids.includes('f1') && sc1_64.ids.includes('f1a'),
+    JSON.stringify(sc1_64),
+  )
+  await page.keyboard.press('ArrowDown')
+  await wait(320)
+  const sc2_64 = await scope64()
+  ok(
+    '64b 再按 ↓：F1 → F2（不再因为 scope.ids 有子树而误判「当前不是单选」卡在 F1）',
+    Boolean(sc2_64) && sc2_64.kind === 'folders' && sc2_64.ids.length === 1 && sc2_64.ids[0] === 'f2',
+    JSON.stringify(sc2_64),
+  )
+  await page.keyboard.press('ArrowUp')
+  await wait(320)
+  const sc3_64 = await scope64()
+  await page.keyboard.press('ArrowUp')
+  await wait(320)
+  const sc4_64 = await scope64()
+  ok(
+    '64c ↑ 回 F1；到第一个再按 ↑ 停住（仍在 F1，不跳到显示范围外）',
+    Boolean(sc3_64) && sc3_64.ids.includes('f1') && Boolean(sc4_64) && sc4_64.ids.includes('f1'),
+    JSON.stringify([sc3_64 && sc3_64.ids, sc4_64 && sc4_64.ids]),
+  )
+  await closeP64()
+
+  /* 64d 看图页面：键盘切换即时生效（右侧网格/命中数立即跟着变） */
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(500)
+  await page.evaluate(() => document.activeElement && document.activeElement.blur())
+  const grid64 = () => page.locator('.grid-cell').count()
+  const mBefore_64 = await metric('命中')
+  await page.keyboard.press('ArrowDown')
+  await wait(450)
+  const mF1_64 = await metric('命中')
+  const gF1_64 = await grid64()
+  ok(
+    '64d 看图页面按 ↓（当前 F1）→ 切到 F2：命中数/网格立即变（80 张，正是 F2）',
+    mBefore_64 === 420 && mF1_64 === 80 && gF1_64 === 80,
+    `${mBefore_64} -> ${mF1_64} / grid ${gF1_64}`,
+  )
+  await page.keyboard.press('ArrowUp')
+  await wait(450)
+  const mBack_64 = await metric('命中')
+  const gBack_64 = await grid64()
+  ok(
+    '64d 再按 ↑ 回 F1：命中数立即变回 420 张，网格重新铺图（首屏 300 格，向下滚继续加载）',
+    mBack_64 === 420 && gBack_64 >= 300,
+    `${mBack_64} / grid ${gBack_64}`,
+  )
+  /* 64e 看图页面 + 打开左面板用滚轮切夹：同样即时生效。
+     打开面板时会把已选 F1 的子树展开 → 列表可见行 = F1、F1A、F2；从 F1 向下滚先到 F1A（120），再到 F2（80），到头停住 */
+  await openP64()
+  const lb64 = await page.locator('.scope-panel .folder-list').boundingBox()
+  await page.mouse.move(Math.round(lb64.x + lb64.width / 2), Math.round(lb64.y + Math.min(lb64.height / 2, 100)))
+  await page.mouse.wheel(0, 120)
+  await wait(450)
+  const mWheel_64 = await metric('命中')
+  const gWheel_64 = await grid64()
+  ok('64e 看图页面在左列表上向下滚：F1 → F1A（子夹在可见列表里），右侧看图网格立即变 120 张', mWheel_64 === 120 && gWheel_64 === 120, `${mWheel_64} / grid ${gWheel_64}`)
+  await wait(200)
+  await page.mouse.wheel(0, 120)
+  await wait(450)
+  const mWheel1b_64 = await metric('命中')
+  await wait(200)
+  await page.mouse.wheel(0, 120)
+  await wait(450)
+  const mWheel2_64 = await metric('命中')
+  ok(
+    '64e 再向下滚：F1A → F2（80 张）；到最后一个（F2）再向下滚停住（仍 80，不绕回 F1）',
+    mWheel1b_64 === 80 && mWheel2_64 === 80,
+    `${mWheel1b_64} / ${mWheel2_64}`,
+  )
+  /* 复原：取消单选、回全库、关面板 */
+  await page.locator('.scope-bulk-row input[data-single="1"]').uncheck()
+  await wait(250)
+  await page.locator('.scope-panel .scope-bulk-row .scope-quick-btn', { hasText: '全库' }).first().click()
+  await wait(250)
+  await closeP64()
+  await page.locator('.view-switch button', { hasText: '筛选' }).click()
+  await wait(300)
+  await page.evaluate(() => {
+    localStorage.removeItem('__f44_folders')
+    localStorage.removeItem('__pc_store__:recent-folders')
+  })
 
   /* 收尾 */
   await page.evaluate(() => {

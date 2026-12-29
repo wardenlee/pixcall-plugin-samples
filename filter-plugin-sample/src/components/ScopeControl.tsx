@@ -576,11 +576,19 @@ export function ScopeControl({
       if (!scopeSingle) return false
       const ids = treeRowsShown.map((r) => r.id)
       if (ids.length === 0) return false
-      const cur = scope.kind === 'folders' && scope.ids.length === 1 ? scope.ids[0] : null
+      /* ★ v0.7.55 修正：含子文件夹开着时，选一个父夹 scope.ids 里会有「父夹 + 整棵子树」——
+         不能再用 scope.ids.length === 1 判断「当前单选的是哪个夹」（那样一切到有子夹的夹就变成空，
+         ↓ 永远落在列表第一个、↑ 直接跳到列表最后一个＝显示范围之外）。按最外层已选 selectedTop 判断。 */
+      const cur = scope.kind === 'folders' && selectedTop.length === 1 ? selectedTop[0] : null
       const at = cur ? ids.indexOf(cur) : -1
-      const next =
-        at < 0 ? (dir > 0 ? ids[0] : ids[ids.length - 1]) : ids[(at + dir + ids.length) % ids.length]
-      if (next === cur) return false
+      /* v0.7.55：到头停住（不环绕）—— 只在当前显示出来的列表里前后走，不会一下跳到范围之外 */
+      let next: string | null
+      if (at < 0) next = dir > 0 ? ids[0] : ids[ids.length - 1]
+      else {
+        const to = at + dir
+        next = to < 0 || to >= ids.length ? cur : ids[to]
+      }
+      if (!next || next === cur) return false
       onReplaceFolders([next])
       // 面板开着/常驻时让新选中的夹滚到可见处（行在列表里才滚；找不到就忽略）
       window.requestAnimationFrame(() => {
@@ -593,7 +601,7 @@ export function ScopeControl({
       })
       return true
     },
-    [scopeSingle, treeRowsShown, scope, onReplaceFolders],
+    [scopeSingle, treeRowsShown, selectedTop, scope, onReplaceFolders],
   )
   useEffect(() => {
     if (!scopeSingle || !arrowNavEnabled) return
