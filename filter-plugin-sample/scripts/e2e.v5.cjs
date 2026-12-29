@@ -9635,19 +9635,22 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
       countColor: ccs && ccs.color,
       countBorder: ccs && ccs.borderTopColor,
       countBW: ccs && ccs.borderTopWidth,
+      countPos: ccs && ccs.position,
+      countZ: ccs && ccs.zIndex,
     }
   })
   ok(
-    '67a 文件夹卡片选中：紫色线框 + 向内约 16px 紫→透明渐变（::after inset 紫色阴影）',
+    '67a 文件夹卡片选中：紫色线框 + 向内约 32px 紫→透明渐变（::after inset 紫色阴影；v0.7.60 由 16 扩到 32）',
     Boolean(fv67) && fv67.outlineS === 'solid' && fv67.outlineW === '2px' && fv67.outline === 'rgb(110, 93, 246)' &&
-      fv67.afterContent !== 'none' && /inset/.test(fv67.afterShadow) && /110, 93, 246/.test(fv67.afterShadow) && /16px/.test(fv67.afterShadow),
+      fv67.afterContent !== 'none' && /inset/.test(fv67.afterShadow) && /110, 93, 246/.test(fv67.afterShadow) && /32px/.test(fv67.afterShadow),
     JSON.stringify(fv67),
   )
   ok(
-    '67b 文件夹右下角数量：浅紫底 rgb(233,231,253) + 紫字 rgb(74,55,201) + 紫线框 rgb(201,195,251) 1px（不再是紫底白字）',
+    '67b 文件夹右下角数量：浅紫底 rgb(233,231,253) + 紫字 rgb(74,55,201) + 紫线框 rgb(201,195,251) 1px；且抬到顶层（relative z2，在选中内渐变 z1 之上）',
     Boolean(fv67) && fv67.countBg === 'rgb(233, 231, 253)' && fv67.countColor === 'rgb(74, 55, 201)' &&
-      fv67.countBorder === 'rgb(201, 195, 251)' && fv67.countBW === '1px',
-    JSON.stringify(fv67 && { bg: fv67.countBg, color: fv67.countColor, border: fv67.countBorder, bw: fv67.countBW }),
+      fv67.countBorder === 'rgb(201, 195, 251)' && fv67.countBW === '1px' &&
+      fv67.countPos === 'relative' && fv67.countZ === '2',
+    JSON.stringify(fv67 && { bg: fv67.countBg, color: fv67.countColor, border: fv67.countBorder, bw: fv67.countBW, z: fv67.countZ, pos: fv67.countPos }),
   )
 
   /* 67c/67d 看图网格：选中图与文件夹卡片同一套（紫框 + 内渐变；序号角标紫底） */
@@ -9671,9 +9674,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     }
   })
   ok(
-    '67c 看图网格选中的图片与文件夹卡片统一：紫色线框 + 向内紫→透明渐变',
+    '67c 看图网格选中的图片与文件夹卡片统一：紫色线框 + 向内 32px 紫→透明渐变',
     Boolean(gv67) && gv67.outlineS === 'solid' && gv67.outlineW === '2px' && gv67.outline === 'rgb(110, 93, 246)' &&
-      gv67.afterContent !== 'none' && /inset/.test(gv67.afterShadow) && /110, 93, 246/.test(gv67.afterShadow),
+      gv67.afterContent !== 'none' && /inset/.test(gv67.afterShadow) && /110, 93, 246/.test(gv67.afterShadow) && /32px/.test(gv67.afterShadow),
     JSON.stringify(gv67),
   )
   ok('67d 选中序号角标也是紫底（rgb(110,93,246)）', Boolean(gv67) && gv67.badgeBg === 'rgb(110, 93, 246)', String(gv67 && gv67.badgeBg))
@@ -9782,10 +9785,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     }
   })
   ok(
-    '68a 已挑选标记改为紫色圆点（#6e5df6、radius 9px）、18×18 与左上角序号圆章同尺寸；不再有 2px 白描边',
-    Boolean(dot68) && dot68.bg === 'rgb(110, 93, 246)' && dot68.radius === '9px' &&
+    '68a 已挑选标记为紫色圆角矩形（#6e5df6、radius 4px）、外框 18×18 与左上角序号圆章直径一致；白描边改为 inset（不撑大外框）',
+    Boolean(dot68) && dot68.bg === 'rgb(110, 93, 246)' && dot68.radius === '4px' &&
       dot68.dotW === 18 && dot68.dotH === 18 && dot68.dotW === dot68.badgeW && dot68.dotH === dot68.badgeH &&
-      !/255, 255, 255/.test(dot68.dotShadow),
+      /inset/.test(dot68.dotShadow) && /255, 255, 255/.test(dot68.dotShadow),
     JSON.stringify(dot68),
   )
   await page.locator('.view-switch button', { hasText: '挑选单' }).click()
@@ -9813,8 +9816,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     return { bg: cs.backgroundColor, radius: cs.borderTopLeftRadius, w: Math.round(r.width), h: Math.round(r.height) }
   })
   ok(
-    '68c 文件夹卡片上的「部分已挑选」标记也是紫色圆形圆环（#6e5df6、radius 9px、18×18）',
-    Boolean(part68) && part68.bg === 'rgb(110, 93, 246)' && part68.radius === '9px' && part68.w === 18 && part68.h === 18,
+    '68c 文件夹卡片上的「部分已挑选」标记也是紫色圆角方环（#6e5df6、radius 4px、18×18）',
+    Boolean(part68) && part68.bg === 'rgb(110, 93, 246)' && part68.radius === '4px' && part68.w === 18 && part68.h === 18,
     JSON.stringify(part68),
   )
   await page.evaluate(() => {

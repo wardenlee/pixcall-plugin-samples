@@ -2535,16 +2535,17 @@ button {
   color: #9aa0a6;
 }
 
-/* ══════════ v0.7.3：挑选单标记 / 已删变灰（v0.7.59：红方块 → 紫色圆点，18px 同序号圆章） ══════════ */
+/* ══════════ v0.7.3：挑选单标记 / 已删变灰（v0.7.59 红→紫；v0.7.60 保留圆角矩形、18×18 同序号圆章直径） ══════════ */
 
 /*
- * 左下角紫色圆点 = 「这张在挑选单里」。
+ * 左下角紫色圆角矩形 = 「这张在挑选单里」。
  * 和左上角那套标记是两个维度，不要合并：
  *   · 左上角圆形数字（.pick-badge）= 这次选中的第几张，改选择就变，临时的；
- *   · 左下角紫色圆点（.pick-dot）  = 在挑选单里，持久，清空挑选单才消失。
+ *   · 左下角紫色圆角矩形（.pick-dot）= 在挑选单里，持久，清空挑选单才消失。
  * 之所以放左下角：左上角已被序号占着，右下角有「视频」角标，只有左下是空的。
- * v0.7.59（用户要求）：红色→与界面统一的紫色；尺寸/圆角与左上角圆章完全一致（18×18、radius 9），
- * 去掉原来的 2px 白描边（那圈描边会让它看着比序号大一圈）；挑选单视图里不再显示（见 PickList hidePickDots）。
+ * v0.7.59：红色→统一的紫色；挑选单视图里不再显示（见 PickList hidePickDots）。
+ * v0.7.60（用户要求）：形状恢复为圆角矩形（radius 4px），**只有外框长宽**与左上角圆章直径一致（18×18）；
+ * 原来的 2px 白色外描边会把它撑成 22px，改成 1.5px 内描边（inset，不改变 18px 外尺寸）保留辨识度。
  */
 .pick-dot {
   position: absolute;
@@ -2553,21 +2554,21 @@ button {
   z-index: 3;
   width: 18px;
   height: 18px;
-  border-radius: 9px;
+  border-radius: 4px;
   background: #6e5df6;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9), 0 1px 3px rgba(0, 0, 0, 0.35);
   pointer-events: none;
 }
-/* 文件夹卡片：夹内只有「部分」图在挑选单里 → 实心紫圆点挖空成圆环，和「全部在里面」区分开 */
+/* 文件夹卡片：夹内只有「部分」图在挑选单里 → 实心紫圆角块挖空成方环，和「全部在里面」区分开 */
 .pick-dot.part {
   background: #6e5df6;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.85);
 }
 .pick-dot.part::after {
   content: '';
   position: absolute;
   inset: 4px;
-  border-radius: 50%;
+  border-radius: 1px;
   background: rgba(255, 255, 255, 0.92);
 }
 /* 文件夹卡片底部有一行名称，方块抬到封面上，别压住夹名 */
@@ -4211,15 +4212,18 @@ button {
 
 /* ═══════ v0.7.58：文件夹/看图选中效果统一 + 全站蓝色→紫色 + 历史记录可读且铺满 ═══════ */
 
-/* 1) 文件夹卡片右下角数量：紫底白字 → 浅紫底 + 紫字 + 紫线框（与左侧范围面板选中态同色系） */
+/* 1) 文件夹卡片右下角数量：紫底白字 → 浅紫底 + 紫字 + 紫线框（与左侧范围面板选中态同色系）；
+      v0.7.60：抬到选中内渐变（::after z1）之上，数字不被紫色蒙层压住 */
 .fc-count {
+  position: relative;
+  z-index: 2;
   background: #e9e7fd;
   color: #4a37c9;
   border: 1px solid #c9c3fb;
   line-height: 15px;
 }
 
-/* 2) 选中态：紫色线框 + 向内约 16px 的紫→透明渐变（文件夹卡片 / 看图网格统一）。
+/* 2) 选中态：紫色线框 + 向内约 32px 的紫→透明渐变（文件夹卡片 / 看图网格统一；v0.7.60 由 16 扩到 32 并略加强）。
       用 ::after 叠一层 inset box-shadow：不挡点击、不改布局、圆角跟着卡片走。 */
 .folder-card.is-selected::after,
 .grid-cell.is-selected::after {
@@ -4230,8 +4234,8 @@ button {
   pointer-events: none;
   z-index: 1;
   box-shadow:
-    inset 0 0 16px 0 rgba(110, 93, 246, 0.5),
-    inset 0 0 6px 0 rgba(110, 93, 246, 0.32);
+    inset 0 0 32px 2px rgba(110, 93, 246, 0.6),
+    inset 0 0 10px 0 rgba(110, 93, 246, 0.35);
 }
 .grid-cell.is-selected {
   outline: 2px solid #6e5df6;
