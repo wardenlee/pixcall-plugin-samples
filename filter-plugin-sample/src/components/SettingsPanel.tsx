@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { GroupBucket, GroupDiag } from '../lib/filterCore'
 import type { ProbeResult } from '../lib/caps'
-import { HISTORY_ROWS_MAX, HISTORY_ROWS_MIN, START_VIEW_OPTIONS, type ClickMode, type ScopePinViews, type StartView } from '../lib/settings'
+import { DEFAULT_EXTERNAL_APP, HISTORY_ROWS_MAX, HISTORY_ROWS_MIN, START_VIEW_OPTIONS, type ClickMode, type ScopePinViews, type StartView } from '../lib/settings'
 import type { HygieneItem } from '../lib/tags'
 import { DEFAULT_PICK_NAME, MAX_PICK_LISTS, type PickListDef } from '../lib/pickLists'
 import {
@@ -146,6 +146,8 @@ export function SettingsPanel({
   onChangeHistoryRows,
   startView,
   onChangeStartView,
+  externalApp,
+  onChangeExternalApp,
   tagSort,
   groups,
   onSetActivePreset,
@@ -193,6 +195,9 @@ export function SettingsPanel({
   /* ── v0.7.54 启动时右侧主视图默认打开哪个视图 ── */
   startView: StartView
   onChangeStartView: (v: StartView) => void
+  /* ── v0.7.61 外部程序路径（右键「用外部程序打开」用；默认 FastStone；空串 = 系统默认程序） ── */
+  externalApp: string
+  onChangeExternalApp: (v: string) => void
   /* ── v0.7.7 标签排序 ── */
   tagSort: TagSortState
   groups: GroupBucket[]
@@ -214,6 +219,19 @@ export function SettingsPanel({
   const cur = activePreset(tagSort)
   const userCount = tagSort.presets.filter((p) => !p.builtin).length
   const [newName, setNewName] = useState('')
+  /** v0.7.61：外部程序路径的输入草稿（失焦 / 回车才提交，避免逐字写 storage） */
+  const [extDraft, setExtDraft] = useState(externalApp)
+  useEffect(() => {
+    setExtDraft(externalApp)
+  }, [externalApp])
+  const commitExt = () => {
+    const v = extDraft.trim()
+    if (v !== externalApp) onChangeExternalApp(v)
+  }
+  const resetExt = () => {
+    setExtDraft(DEFAULT_EXTERNAL_APP)
+    onChangeExternalApp(DEFAULT_EXTERNAL_APP)
+  }
   /** 手动排序时展开看组内标签的那一组 */
   const [openGid, setOpenGid] = useState<string | null>(null)
 
@@ -297,6 +315,43 @@ export function SettingsPanel({
             <div className="set-tip">
               每次启动插件（或重开窗口）时右侧主视图先打开这里选的视图；<b>默认是「筛选」</b>（老行为）。
               启动后仍可随时用顶栏的「筛选 / 看图 / 文件夹 / 挑选单」切换，不会改动这个设置。
+            </div>
+          </div>
+
+          {/* v0.7.61：外部程序（右键「用外部程序打开」用的软件）—— 默认 FastStone Image Viewer，留修改方式 */}
+          <div className="set-sec set-ext-app" data-ext-app="1">
+            <div className="set-title">外部程序</div>
+            <div className="set-row">
+              <span className="hint">右键「用外部程序打开」使用</span>
+              <input
+                className="input set-ext-input"
+                value={extDraft}
+                data-ext-app-input="1"
+                placeholder="外部程序 exe 的完整路径；留空 = 用系统默认程序"
+                spellCheck={false}
+                aria-label="外部程序路径"
+                onChange={(e) => setExtDraft(e.target.value)}
+                onBlur={commitExt}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+                }}
+              />
+              <button
+                type="button"
+                className="btn"
+                data-ext-app-reset="1"
+                onClick={resetExt}
+                title={`恢复默认路径：${DEFAULT_EXTERNAL_APP}`}
+              >
+                恢复默认
+              </button>
+            </div>
+            <div className="set-tip">
+              默认 <b>{DEFAULT_EXTERNAL_APP}</b>。改完<b>失焦或回车即保存</b>（下一次右键生效，无需重启）；
+              <b>留空 = 用系统默认程序打开</b>；路径失效（文件不存在）时也会自动退回系统默认程序。
+              启动方式：插件先把「程序路径 + 图片路径」两行写进剪贴板，再执行插件目录下的
+              <b> open-with.vbs </b>启动器由 Windows 启动（宿主的 shell.openExternal 打不开含中文的 file:// 路径，
+              也没法带参数启动 exe）。因此<b>每次「用外部程序打开」都会覆盖剪贴板</b>，请留意。
             </div>
           </div>
 

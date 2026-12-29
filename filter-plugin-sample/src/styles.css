@@ -4272,3 +4272,59 @@ body {
 ::selection {
   background: rgba(110, 93, 246, 0.25);
 }
+
+/* ═══════════ v0.7.61（2026-12-29）═══════════
+ * 1) 筛选页顶部：「清空条件」+「只看已启用」合并成二段式按钮「清空|仅启用」，放在排序 chip（数量）之后、竖线右边。
+ *    两段共用一条边（+ 负 margin）→ 中间就是一条竖线；右段按下态沿用全站紫（浅紫底 + 深紫字 + 浅紫边）。
+ * 2) 设置面板：「外部程序」一行 —— 路径输入框撑满剩余宽度，贴右的「恢复默认」。 */
+.seg-pair {
+  display: inline-flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  -webkit-app-region: no-drag;
+}
+.seg-pair-btn {
+  position: relative;
+  padding: 4px 10px;
+  border: 1px solid #dadce0;
+  background: #fff;
+  color: #5f6368;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.seg-pair-btn + .seg-pair-btn {
+  margin-left: -1px;
+}
+.seg-pair-btn:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.seg-pair-btn:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.seg-pair-btn:hover:not(.on) {
+  background: #f1f3f4;
+  color: #3c4043;
+  z-index: 1;
+}
+.seg-pair-btn.on {
+  background: #e9e7fd;
+  border-color: #c9c3fb;
+  color: #4a37c9;
+  font-weight: 600;
+  z-index: 2;
+}
+.seg-pair-btn:focus-visible {
+  outline: 2px solid #6e5df6;
+  outline-offset: 1px;
+  z-index: 3;
+}
+.set-ext-app .set-row {
+  flex-wrap: wrap;
+}
+.set-ext-input {
+  flex: 1 1 260px;
+  min-width: 180px;
+  font-size: 12px;
+}

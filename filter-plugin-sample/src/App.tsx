@@ -78,6 +78,7 @@ import { WindowControls } from './components/WindowControls'
 import { IconFilter, IconRefresh, IconWinClose } from './components/Icons'
 import { useWindowStage } from './hooks/useWindowStage'
 import {
+  DEFAULT_EXTERNAL_APP,
   DEFAULT_SCOPE_PIN_WIDTH,
   DEFAULT_VIEWER_INFO_WIDTH,
   HISTORY_ROWS_MAX,
@@ -292,6 +293,8 @@ export default function App() {
   const [scopePinSide, setScopePinSide] = useState<'left' | 'right'>('left')
   /** v0.7.54：启动时右侧主视图默认打开哪个视图（设置里选，默认筛选；启动时应用到 view） */
   const [startView, setStartView] = useState<StartView>('filter')
+  /** v0.7.61：外部程序路径（右键「用外部程序打开」用）；默认 FastStone Image Viewer，设置面板里可改 */
+  const [externalApp, setExternalApp] = useState(DEFAULT_EXTERNAL_APP)
   /** 当前这张图的宿主详情（description / size / 时间等只有宿主有，扫描缓存里没有） */
   const [viewerDetail, setViewerDetail] = useState<EntryDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
@@ -455,6 +458,7 @@ export default function App() {
           historyRows: 10,
           scopePinSide: 'left' as const,
           startView: 'filter' as const,
+          externalApp: DEFAULT_EXTERNAL_APP,
         })),
         loadRecentTags().catch(() => [] as string[]),
         readImpressionFolders().catch(() => [] as string[]),
@@ -475,6 +479,7 @@ export default function App() {
       setHistoryRows(prefs.historyRows)
       setScopePinSide(prefs.scopePinSide)
       setStartView(prefs.startView)
+      setExternalApp(prefs.externalApp)
       // v0.7.54：启动时按设置打开默认视图（筛选 / 看图 / 文件夹 / 挑选单）
       setView(prefs.startView)
       setTagSort(prefs.tagSort)
@@ -1145,6 +1150,26 @@ export default function App() {
     })
   }, [activeList])
 
+  /* ══════════════ v0.7.61：文件夹主视图的工具条按钮以「含命中文件的文件夹」为单位 ══════════════
+     用户 2026-12-29：「看图视图页面顶部的『全选』『加入』『挑选单』『取消选择』与数据，在文件夹视图页面
+     也能相应地以包含文件的文件夹生效」。folderBuckets 与 FolderView 内部同一套分组（groupByFolder），
+     所以这里选中的 id 和卡片上的选中状态完全一致。 */
+  const folderMainView = view === 'folders' && folderId === null
+  /** 选中文件夹里的全部命中文件（按文件夹顺序拼接；给工具条计数与「加入挑选单」用） */
+  const selectedFolderFiles = useMemo(() => {
+    if (!folderMainView) return [] as MediaEntry[]
+    const set = new Set(folderSel)
+    const out: MediaEntry[] = []
+    for (const b of folderBuckets) if (set.has(b.id)) out.push(...b.entries)
+    return out
+  }, [folderMainView, folderBuckets, folderSel])
+  /** 全选当前视图里的文件夹卡片（等价于右键菜单里的 folder.selectAll） */
+  const selectAllFolders = useCallback(() => {
+    const ids = folderBuckets.map((b) => b.id)
+    setFolderSel(ids)
+    folderAnchorRef.current = ids[0] ?? null
+  }, [folderBuckets])
+
   /* ══════════════ v0.7.0：文件夹卡片多选 ══════════════ */
 
   /**
@@ -1489,6 +1514,14 @@ export default function App() {
     notify(`启动时默认视图：${label}（下次启动生效）`)
   }, [notify])
 
+  /**
+   * v0.7.61：外部程序路径（右键「用外部程序打开」用）。空串 = 用系统默认程序。
+   * 只改状态不弹提示 —— 输入框是逐字输入的，每次敲键都 toast 会刷屏；提示交给设置面板里的说明文字。
+   */
+  const changeExternalApp = useCallback((v: string) => {
+    setExternalApp(v)
+  }, [])
+
   /** v0.7.49：置顶/取消置顶文件夹（最多 50 个；顺序 = 加入顺序，新加的排最后） */
   const togglePinnedFolder = useCallback((id: string) => {
     setPinnedFolders((prev) => {
@@ -1602,8 +1635,8 @@ export default function App() {
   // 设置落盘：所有字段一起写；只在 ready 之后写，避免启动阶段拿默认值覆盖已存的设置
   useEffect(() => {
     if (phase !== 'ready') return
-    void saveSettings({ clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, scopePinnedFolders: pinnedFolders, scopeExpandedFolders: expandedFolders, scopeSingle, historyRows, scopePinSide, startView }).catch(() => {})
-  }, [clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, pinnedFolders, expandedFolders, scopeSingle, historyRows, scopePinSide, startView, phase])
+    void saveSettings({ clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, scopePinnedFolders: pinnedFolders, scopeExpandedFolders: expandedFolders, scopeSingle, historyRows, scopePinSide, startView, externalApp }).catch(() => {})
+  }, [clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, pinnedFolders, expandedFolders, scopeSingle, historyRows, scopePinSide, startView, externalApp, phase])
 
   useEffect(() => {
     if (phase !== 'ready') return
@@ -2445,7 +2478,7 @@ export default function App() {
         }
         if (pick === 'openDefault') {
           try {
-            await openEntryWithDefault(entryId)
+            await openEntryWithDefault(entryId, externalApp)
           } catch (e) {
             notify(`打不开：${String((e as Error)?.message ?? e).slice(0, 150)}`)
           }
@@ -2556,7 +2589,9 @@ export default function App() {
     },
     [addPicks, removePicks, togglePickInList, notify, runTransfer, selectAllInView, invertSelection, openTagDialog, trashAndAdvance, refreshView, toggleFocus, copyAllTags, pasteAllTags,
       // v0.7.24：菜单里「仅筛选 / 专注」的提示语要按 parentId 查真夹名（原来错拿文件名）
-      folders],
+      folders,
+      // v0.7.61：用外部程序打开要读设置里的程序路径
+      externalApp],
   )
 
   /** 缩略图右键：点中的那张若不在选中里，先把它设为唯一选中
@@ -3047,10 +3082,12 @@ export default function App() {
       }
 
       // Ctrl/⌘ + A：保留系统「全选」语义，网格里改成全选当前视图
+      // v0.7.61：文件夹主视图里 = 全选所有含命中文件的文件夹（与工具条那个「全选」同一动作）
       if ((e.ctrlKey || e.metaKey) && !e.altKey && key === 'a') {
         if (view !== 'filter' && viewerIdx === null) {
           e.preventDefault()
-          selectAllInView()
+          if (folderMainView) selectAllFolders()
+          else selectAllInView()
         }
         return
       }
@@ -3252,8 +3289,10 @@ export default function App() {
        * 返回键已经挪到 ` 上，Esc 在插件里就只剩"清空选中"这一件事；
        * 可是单看一张图时按 Esc（宿主那边是「还原窗口」），顺手把网格上选中的 5 张也清掉，
        * 回来一看选中没了 —— 这属于用户没要求的连带损失。看图时不碰选中。 */
-      if (e.key === 'Escape' && selection.length > 0 && viewerIdx === null) {
-        setSelection([])
+      if (e.key === 'Escape' && viewerIdx === null) {
+        if (selection.length > 0) setSelection([])
+        // v0.7.61：文件夹主视图里 Esc 同时清掉文件夹选中（与工具条「取消选择」同一口径）
+        if (folderMainView && folderSel.length > 0) clearFolderSelect()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -3274,6 +3313,8 @@ export default function App() {
     boardTarget,
     probeOpen,
     selectAllInView,
+    selectAllFolders,
+    folderMainView,
     togglePicks,
     openTagDialog,
     startCompare,
@@ -3531,10 +3572,6 @@ export default function App() {
               onQueryChange={setTagQuery}
               onApply={applyTags}
             />
-            <label className="check">
-              <input type="checkbox" checked={onlyActive} onChange={(e) => setOnlyActive(e.target.checked)} />
-              只看已启用
-            </label>
             {/* v0.7.16 回滚：方案名平铺成 chip，点哪个就用哪个（用户这里有自定义的「倒数」等方案，
                 收成翻面按钮后换方案要开设置面板，反而难用）。新增/编辑方案仍在设置面板。 */}
             <div
@@ -3557,16 +3594,31 @@ export default function App() {
               ))}
             </div>
             <span className="tb-sep" aria-hidden="true" />
-            {/* v0.7.14：原来叫「清空」，和下面的「清空选择」只差两个字，一个清条件一个清选中，
-                点错代价不小。改叫「清空条件」，并明确它连搜索框一起清（resetAll 里就有 setTagQuery('')）。 */}
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={resetAll}
-              title="清空所有筛选条件（含顶部搜索框），不动已选中的图、也不动挑选单"
-            >
-              清空条件
-            </button>
+            {/* v0.7.61（用户 2026-12-29）：原来「只看已启用」复选框在排序 chip 左边、「清空条件」按钮在竖线右边，
+                两件事各占一块。现在合并成一个二段式按钮「清空|仅启用」，放在「数量」chip 之后、用上面的竖线隔开：
+                左段＝清空所有筛选条件（含搜索框；resetAll 里就有 setTagQuery('')）；
+                右段＝只看已启用开关（按下态 .on 高亮，再点取消）。 */}
+            <div className="seg-pair" role="group" aria-label="清空条件 / 只看已启用" data-seg="clear-only-active">
+              <button
+                type="button"
+                className="seg-pair-btn"
+                data-clear-cond="1"
+                onClick={resetAll}
+                title="清空所有筛选条件（含顶部搜索框），不动已选中的图、也不动挑选单"
+              >
+                清空
+              </button>
+              <button
+                type="button"
+                className={`seg-pair-btn${onlyActive ? ' on' : ''}`}
+                data-only-active={onlyActive ? '1' : '0'}
+                aria-pressed={onlyActive}
+                onClick={() => setOnlyActive((v) => !v)}
+                title="只看已启用：隐藏已停用的标签组（按下＝只看已启用，再点一下取消）"
+              >
+                仅启用
+              </button>
+            </div>
             {diag && diag.unmapped > 0 && (
               <span
                 className="hint"
@@ -3611,28 +3663,70 @@ export default function App() {
               {view === 'picks' && pickMissing > 0 ? `（另有 ${pickMissing} 张不在当前数据里）` : ''}
             </span>
             <span className="tb-sep" aria-hidden="true" />
-            {selection.length > 0 && (
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() => setSelection([])}
-                title="取消当前所有选中（Esc）—— 只改选中，不动挑选单"
-              >
-                取消选择（{selection.length}）
-              </button>
-            )}
-            <button type="button" className="btn-ghost" onClick={selectAllInView} title="全选当前视图（Ctrl+A）">
-              全选
-            </button>
-            {selection.length > 0 && view !== 'picks' && (
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() => addPicks(selection)}
-                title="把选中的图一次性加入挑选单（Q）"
-              >
-                加入挑选单
-              </button>
+            {folderMainView ? (
+              /* v0.7.61（用户 2026-12-29）：文件夹主视图里这批按钮改成按「文件夹卡片」生效 ——
+                 与看图视图那套「全选 / 取消选择 / 加入挑选单」一一对应，作用单位 = 含命中文件的文件夹：
+                 全选＝选中全部文件夹卡片；取消选择＝清空文件夹选中；加入挑选单＝把所选文件夹里的命中图一次性加入。
+                 计数也换成文件夹口径（以包含文件的文件夹为准），不再用图片的 selection。 */
+              <>
+                {folderSel.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    data-folder-clear-sel="1"
+                    onClick={clearFolderSelect}
+                    title="取消选中的所有文件夹（Esc）—— 只改选中，不动挑选单"
+                  >
+                    取消选择（{folderSel.length} 个文件夹 · {selectedFolderFiles.length.toLocaleString()} 张）
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  data-folder-select-all="1"
+                  onClick={selectAllFolders}
+                  title={`全选当前视图里的全部文件夹（Ctrl+A）—— 共 ${folderBuckets.length} 个，都是含命中文件的文件夹`}
+                >
+                  全选（{folderBuckets.length} 个文件夹）
+                </button>
+                {folderSel.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    data-folder-add-picks="1"
+                    onClick={() => addPicks(selectedFolderFiles.map((e) => e.id))}
+                    title={`把所选 ${folderSel.length} 个文件夹里的 ${selectedFolderFiles.length.toLocaleString()} 张图一次性加入挑选单（Q）`}
+                  >
+                    加入挑选单（{selectedFolderFiles.length.toLocaleString()} 张）
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                {selection.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => setSelection([])}
+                    title="取消当前所有选中（Esc）—— 只改选中，不动挑选单"
+                  >
+                    取消选择（{selection.length}）
+                  </button>
+                )}
+                <button type="button" className="btn-ghost" onClick={selectAllInView} title="全选当前视图（Ctrl+A）">
+                  全选
+                </button>
+                {selection.length > 0 && view !== 'picks' && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => addPicks(selection)}
+                    title="把选中的图一次性加入挑选单（Q）"
+                  >
+                    加入挑选单
+                  </button>
+                )}
+              </>
             )}
           </>
         )}
@@ -3922,6 +4016,8 @@ export default function App() {
           onChangeHistoryRows={changeHistoryRows}
           startView={startView}
           onChangeStartView={changeStartView}
+          externalApp={externalApp}
+          onChangeExternalApp={changeExternalApp}
           onToggleScopePin={(on) => {
             setScopePin(on)
             notify(

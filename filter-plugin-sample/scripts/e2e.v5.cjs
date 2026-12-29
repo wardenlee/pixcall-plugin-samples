@@ -1525,9 +1525,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const flatTop = (arr, n) => arr.filter((x) => x !== '---').slice(0, n)
   ok('右键确实弹出了菜单（宿主收到 menu.open）', m.length > 0, m.slice(0, 3).join(' / '))
   eq(
-    '最常用 5 项在顶部（打开看图 / 资源管理器 / 用默认程序打开 / 复制路径 / 复制图片）',
+    '最常用 5 项在顶部（打开看图 / 资源管理器 / 用外部程序打开 / 复制路径 / 复制图片）',
     flatTop(m, 5).join('|'),
-    '打开看图|在资源管理器中显示|用默认程序打开|复制路径|复制图片到剪贴板',
+    '打开看图|在资源管理器中显示|用外部程序打开|复制路径|复制图片到剪贴板',
   )
   ok('前 5 项与后面有分隔线', m[5] === '---', JSON.stringify(m.slice(0, 7)))
   const joined = m.join('|')
@@ -2086,7 +2086,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   // 收尾：清掉条件，别把状态留给后面的用例
   await page.locator('.view-switch button', { hasText: '筛选' }).click()
   await wait(500)
-  await page.locator('.toolbar').getByRole('button', { name: /清空条件/ }).click()
+  await page.locator('.toolbar [data-clear-cond]').click()
   await wait(500)
   await page.locator('.view-switch button', { hasText: '文件夹' }).click()
   await wait(700)
@@ -2725,7 +2725,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await wait(400)
   const secondFirst = await quickFirst()
   ok('最近使用按"刚点过的在最前"更新（木饰面 顶掉 珠宝）', Boolean(secondFirst) && secondFirst.name === '木饰面', JSON.stringify(secondFirst))
-  await page.getByRole('button', { name: '清空条件', exact: true }).click()
+  await page.locator('.toolbar [data-clear-cond]').click()
   await wait(400)
   const afterClear = await page.evaluate(() => {
     const row = document.querySelector('.list > .recent-row')
@@ -3477,9 +3477,34 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await wait(500)
   eq('筛选页工具栏也有 1 条语义分隔线', await page.locator('.toolbar .tb-sep').count(), 1)
 
-  // ── 26d 文案区分：清空条件 / 取消选择 ──
-  eq('筛选页的叫「清空条件」', await page.getByRole('button', { name: '清空条件', exact: true }).count(), 1)
-  eq('筛选页没有含糊的「清空」了', await page.getByRole('button', { name: '清空', exact: true }).count(), 0)
+  // ── 26d 文案区分：清空条件 / 取消选择（v0.7.61：清空 + 只看已启用 合成二段式「清空|仅启用」） ──
+  ok(
+    '26d 筛选页顶部：清空条件 + 只看已启用 合成二段式「清空|仅启用」（两段紧贴、中间就是那条竖线）',
+    await page.evaluate(() => {
+      const seg = document.querySelector('.toolbar .seg-pair[data-seg="clear-only-active"]')
+      if (!seg) return false
+      const bs = [...seg.querySelectorAll('.seg-pair-btn')]
+      if (bs.length !== 2) return false
+      const r0 = bs[0].getBoundingClientRect()
+      const r1 = bs[1].getBoundingClientRect()
+      return bs[0].innerText.trim() === '清空' && bs[1].innerText.trim() === '仅启用' && r1.left - r0.right <= 1 && Math.abs(r0.top - r1.top) < 2
+    }),
+    await page.locator('.toolbar .seg-pair').innerText(),
+  )
+  ok(
+    '26d2 二段式排在排序 chip 之后：chips → 竖线 → 二段式',
+    await page.evaluate(() => {
+      const tb = document.querySelector('.toolbar')
+      const chips = tb && tb.querySelector('.toolbar-presets')
+      const sep = tb && tb.querySelector('.tb-sep')
+      const seg = tb && tb.querySelector('.seg-pair')
+      if (!chips || !sep || !seg) return false
+      const following = Node.DOCUMENT_POSITION_FOLLOWING
+      return Boolean(chips.compareDocumentPosition(sep) & following) && Boolean(sep.compareDocumentPosition(seg) & following)
+    }),
+    'chips → sep → seg',
+  )
+  eq('筛选页没有「只看已启用」勾选框了（已在二段式里）', await page.locator('.toolbar input[type="checkbox"]').count(), 0)
   await page.locator('.view-switch button', { hasText: '看图' }).click()
   await wait(600)
   await page.locator('.grid-cell:not(.is-trashed)').first().click()
@@ -3552,7 +3577,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await wait(400)
   eq('点第 3 行的紫色标签即可取消它', await page.locator('.list .group .tags .tag.on').count(), 0)
   eq('取消后它仍是"最近用过"（浅色留在那一行）', await page.locator('.list > .recent-row .tag[data-quick-on="0"]', { hasText: /^珠宝$/ }).count(), 1)
-  await page.getByRole('button', { name: '清空条件', exact: true }).click()
+  await page.locator('.toolbar [data-clear-cond]').click()
   await wait(350)
   eq('清空条件后选中状态归零', await page.locator('.list .group .tags .tag.on').count(), 0)
 
@@ -4342,7 +4367,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   // 起步：清条件、回网格、清选中（别把上一段的状态带进来）
   await page.locator('.view-switch button', { hasText: '筛选' }).click()
   await wait(500)
-  const clearCond36 = page.locator('.toolbar').getByRole('button', { name: /清空条件/ })
+  const clearCond36 = page.locator('.toolbar [data-clear-cond]')
   if ((await clearCond36.count()) > 0) {
     await clearCond36.click()
     await wait(450)
@@ -6524,7 +6549,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await wait(350)
   eq('48g 勾回含子文件夹 → 命中张数回 280', await metric('命中'), 280)
   eq('48g 命中文件夹数回 2', await hitFolders(), 2)
-  await page.getByRole('button', { name: '清空条件', exact: true }).click()
+  await page.locator('.toolbar [data-clear-cond]').click()
   await wait(500)
   eq('48g 清空条件 → 命中回到 418', await metric('命中'), 418)
   eq('48g 文件夹数回到 2', await hitFolders(), 2)
@@ -7318,7 +7343,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   console.log('\n== 54. 范围面板重排 + 含子文件夹挪进设置（v0.7.47） ==')
   await page.locator('.view-switch button', { hasText: '筛选' }).click()
   await wait(400)
-  const clear54 = page.locator('.toolbar').getByRole('button', { name: /清空条件/ })
+  const clear54 = page.locator('.toolbar [data-clear-cond]')
   if (await clear54.count()) {
     await clear54.click()
     await wait(300)
@@ -7594,7 +7619,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   console.log('\n== 56. 位图命中数 + 只看有命中 + 收藏置顶 + 展开记忆（v0.7.49） ==')
   await page.locator('.view-switch button', { hasText: '筛选' }).click()
   await wait(400)
-  const clear56 = page.locator('.toolbar').getByRole('button', { name: /清空条件/ })
+  const clear56 = page.locator('.toolbar [data-clear-cond]')
   if ((await clear56.count()) > 0) {
     await clear56.click()
     await wait(350)
@@ -7742,7 +7767,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await page.locator('.scope-panel .scope-bulk-row .scope-quick-btn', { hasText: '全库' }).first().click()
   await wait(300)
   if ((await page.locator('.scope-panel').count()) > 0) await closePanel()
-  const clear56b = page.locator('.toolbar').getByRole('button', { name: /清空条件/ })
+  const clear56b = page.locator('.toolbar [data-clear-cond]')
   if ((await clear56b.count()) > 0) {
     await clear56b.click()
     await wait(350)
@@ -9560,10 +9585,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await page.locator('.dialog.tagdlg').getByRole('button', { name: '取消' }).click()
   await wait(400)
 
-  /* 66f/66g 右键「用默认程序打开」（网格 + 查看器）：走 shell.openExternal，喂 file:// URL */
+  /* 66f/66g 右键「用外部程序打开」（网格 + 查看器）
+     v0.7.61 改：不再把中文路径塞进 file:// URL（Windows ShellExecute 认不出 percent 编码的中文 → 0x2 打不开），
+     而是把「外部程序路径\n文件路径」写进剪贴板，再用 shell.openExternal 执行插件目录下的 open-with.vbs 启动器。 */
+  const EXT_APP66 = 'E:\\Program Files (x86)\\FastStone Image Viewer\\FSViewer.exe'
   await page.evaluate(() => {
     window.__openedExternal = []
     window.__menuLog = []
+    window.__copiedText = ''
   })
   const setPick66 = (id) => page.evaluate((x) => { window.__menuPick = x }, id)
   await page.evaluate(() => { window.__menuLog = [] })
@@ -9571,31 +9600,44 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await page.locator('.grid-cell').nth(0).click({ button: 'right' })
   await wait(450)
   const gridMenu66 = await page.evaluate(() => (window.__menuLog || []).slice(-1)[0] || [])
-  ok('66f 网格右键菜单里有「用默认程序打开」（紧跟「在资源管理器中显示」之后）', gridMenu66.join('|').includes('在资源管理器中显示|用默认程序打开|复制路径'), gridMenu66.slice(0, 6).join(' | '))
+  ok('66f 网格右键菜单里有「用外部程序打开」（紧跟「在资源管理器中显示」之后）', gridMenu66.join('|').includes('在资源管理器中显示|用外部程序打开|复制路径'), gridMenu66.slice(0, 6).join(' | '))
   await setPick66('openDefault')
   await page.locator('.grid-cell').nth(0).click({ button: 'right' })
   await wait(500)
   const opened66 = await page.evaluate(() => window.__openedExternal || [])
+  const copied66 = await page.evaluate(() => String(window.__copiedText || ''))
+  const lines66 = copied66.split('\n')
   ok(
-    '66g 点「用默认程序打开」→ 调 shell.openExternal，URL 是 file:///D:/...（中文/空格已转义）',
-    opened66.length === 1 && opened66[0].startsWith('file:///D:/1-') && !/[\u4e00-\u9fff]/.test(opened66[0]) && /\.(jpg|jpeg|png|gif|webp|mp4|mov)$/i.test(decodeURIComponent(opened66[0])),
+    '66g 点「用外部程序打开」→ 剪贴板写入两行：第 1 行＝默认外部程序 FastStone 路径，第 2 行＝文件绝对路径（中文原样、不做 URL 编码）',
+    lines66.length === 2 && lines66[0] === EXT_APP66 && lines66[1].startsWith('D:/1-参考案例/') && /[\u4e00-\u9fff]/.test(lines66[1]) && /\.(jpg|jpeg|png|gif|webp|mp4|mov)$/i.test(lines66[1]),
+    JSON.stringify(lines66),
+  )
+  ok(
+    '66g2 随后用 shell.openExternal 执行插件目录下的 open-with.vbs 启动器（不再对中文路径做 file:// 编码）',
+    opened66.length === 1 && /\/open-with\.vbs$/.test(opened66[0]),
     JSON.stringify(opened66),
   )
   /* 查看器右键 */
   await page.locator('.grid-cell').nth(0).dblclick()
   await page.waitForSelector('.viewer', { timeout: 8000 })
   await wait(400)
-  await page.evaluate(() => { window.__menuLog = []; window.__openedExternal = [] })
+  await page.evaluate(() => { window.__menuLog = []; window.__openedExternal = []; window.__copiedText = '' })
   await setPick66(null)
   await page.locator('.viewer-body').click({ button: 'right' })
   await wait(450)
   const vm66 = await page.evaluate(() => (window.__menuLog || []).slice(-1)[0] || [])
-  ok('66h 查看器右键也有「用默认程序打开」', /用默认程序打开/.test(vm66.join('|')), vm66.slice(0, 5).join(' | '))
+  ok('66h 查看器右键也有「用外部程序打开」', /用外部程序打开/.test(vm66.join('|')), vm66.slice(0, 5).join(' | '))
   await setPick66('openDefault')
   await page.locator('.viewer-body').click({ button: 'right' })
   await wait(500)
   const openedVm66 = await page.evaluate(() => window.__openedExternal || [])
-  ok('66i 查看器里点「用默认程序打开」→ 同样调 shell.openExternal 一次', openedVm66.length === 1 && openedVm66[0].startsWith('file:///D:/1-'), JSON.stringify(openedVm66))
+  const copiedVm66 = await page.evaluate(() => String(window.__copiedText || ''))
+  const linesVm66 = copiedVm66.split('\n')
+  ok(
+    '66i 查看器里点「用外部程序打开」→ 同样写剪贴板两行 + 调 shell.openExternal 打开 open-with.vbs',
+    openedVm66.length === 1 && /\/open-with\.vbs$/.test(openedVm66[0]) && linesVm66.length === 2 && linesVm66[0] === EXT_APP66 && linesVm66[1].startsWith('D:/1-参考案例/'),
+    JSON.stringify({ openedVm66, copiedVm66 }),
+  )
   await page.keyboard.press('Backquote')
   await wait(300)
   await page.evaluate(() => {
@@ -9824,6 +9866,236 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     localStorage.removeItem('__pc_store__:picklists')
     localStorage.removeItem('__pc_store__:saved-filter')
     localStorage.removeItem('__pc_store__:saved-scope')
+  })
+  await wait(150)
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 69. v0.7.61：二段式「清空|仅启用」/ 文件夹视图工具条按「含命中文件的文件夹」生效 / 外部程序（FastStone 可配置）
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 69. v0.7.61（清空|仅启用 / 文件夹视图按钮 / 外部程序） ==')
+  // 先把设置/挑选单等状态清干净再重载：本段要验证默认设置（外部程序默认值、双击模式、文件夹视图初始无选中）
+  await page.evaluate(() => {
+    for (const k of ['settings', 'picklists', 'picklist', 'saved-filter', 'saved-scope', 'recent-tags', 'folder-impressions']) {
+      localStorage.removeItem('__pc_store__:' + k)
+    }
+    // 只写入排序方案（默认 + 名称×2 + 数量×2）：这样筛选页顶部才有「数量」chip，其余设置保持默认
+    localStorage.setItem('__pc_store__:settings', JSON.stringify({
+      tagSort: {
+        activeId: 'default',
+        presets: [
+          { id: 'default', name: '默认', key: 'order', dir: 'asc', groupOrder: [], tagOrder: {}, builtin: true },
+          { id: 'p1', name: '名称顺序', key: 'name', dir: 'asc', groupOrder: [], tagOrder: {} },
+          { id: 'p2', name: '名称倒序', key: 'name', dir: 'desc', groupOrder: [], tagOrder: {} },
+          { id: 'p3', name: '数量顺序', key: 'count', dir: 'asc', groupOrder: [], tagOrder: {} },
+          { id: 'p4', name: '数量倒序', key: 'count', dir: 'desc', groupOrder: [], tagOrder: {} },
+        ],
+      },
+    }))
+  })
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.locator('.view-switch button', { hasText: '筛选' }).click()
+  await wait(500)
+
+  /* 69a/69b 二段式「清空|仅启用」：两段并排紧贴、置于排序 chip（数量）之后并由竖线隔开 */
+  const seg69 = await page.evaluate(() => {
+    const tb = document.querySelector('.toolbar')
+    if (!tb) return null
+    const seg = tb.querySelector('.seg-pair[data-seg="clear-only-active"]')
+    const btns = seg ? [...seg.querySelectorAll('button')] : []
+    const chips = tb.querySelector('.toolbar-presets')
+    const sep = tb.querySelector('.tb-sep')
+    const lastChip = chips ? chips.querySelector('.sort-chip:last-child') : null
+    const rs = btns.map((b) => b.getBoundingClientRect())
+    const following = Node.DOCUMENT_POSITION_FOLLOWING
+    return {
+      texts: btns.map((b) => (b.innerText || '').trim()),
+      chips: chips ? [...chips.querySelectorAll('.sort-chip')].map((b) => (b.innerText || '').trim()) : [],
+      noCheckbox: !tb.querySelector('input[type="checkbox"]'),
+      chipsBeforeSep: Boolean(chips && sep && (chips.compareDocumentPosition(sep) & following)),
+      sepBeforeSeg: Boolean(sep && seg && (sep.compareDocumentPosition(seg) & following)),
+      gap: rs.length === 2 ? rs[1].left - rs[0].right : null,
+      sameTop: rs.length === 2 ? Math.abs(rs[0].top - rs[1].top) < 2 : false,
+      segLeft: rs.length ? rs[0].left : null,
+      lastChipRight: lastChip ? lastChip.getBoundingClientRect().right : null,
+    }
+  })
+  ok(
+    '69a 筛选页顶部：「只看已启用」勾选框没了，清空条件 + 只看已启用合成二段式「清空 | 仅启用」（同一行、两段紧贴，中间即分隔线）',
+    Boolean(seg69) && seg69.noCheckbox && seg69.texts.join('|') === '清空|仅启用' && seg69.sameTop && seg69.gap !== null && Math.abs(seg69.gap) <= 1,
+    JSON.stringify(seg69 && { texts: seg69.texts, gap: seg69.gap, sameTop: seg69.sameTop, noCheckbox: seg69.noCheckbox }),
+  )
+  ok(
+    '69b 二段式放在排序 chip（含「数量」）之后，与 chip 之间隔着竖线 tb-sep',
+    Boolean(seg69) && /数量/.test(seg69.chips.join('|')) && seg69.chipsBeforeSep && seg69.sepBeforeSeg && seg69.segLeft > seg69.lastChipRight,
+    JSON.stringify(seg69 && { chips: seg69.chips, chipsBeforeSep: seg69.chipsBeforeSep, sepBeforeSeg: seg69.sepBeforeSeg }),
+  )
+
+  /* 69c-69e 仅启用按下态与过滤效果；清空段清条件 */
+  await page.locator('.list .group .tags .tag').first().click()
+  await wait(400)
+  const groupsBefore69 = await page.locator('.list .group').count()
+  await page.locator('.toolbar [data-only-active]').click()
+  await wait(400)
+  const only69 = await page.evaluate(() => {
+    const btn = document.querySelector('.toolbar [data-only-active]')
+    return {
+      pressed: btn ? btn.getAttribute('aria-pressed') : null,
+      attr: btn ? btn.getAttribute('data-only-active') : null,
+      on: btn ? btn.classList.contains('on') : false,
+      bg: btn ? getComputedStyle(btn).backgroundColor : '',
+      groups: document.querySelectorAll('.list .group').length,
+      onTags: document.querySelectorAll('.list .group .tags .tag.on').length,
+    }
+  })
+  ok(
+    '69c 点「仅启用」→ 按下态（aria-pressed=true / 浅紫底高亮），列表只剩有选中标签的组（1 组 1 个标签）',
+    only69.pressed === 'true' && only69.attr === '1' && only69.on && only69.groups === 1 && only69.onTags === 1 && groupsBefore69 > 1 && only69.bg === 'rgb(233, 231, 253)',
+    JSON.stringify({ ...only69, groupsBefore69 }),
+  )
+  await page.locator('.toolbar [data-only-active]').click()
+  await wait(400)
+  const onlyOff69 = await page.evaluate(() => {
+    const btn = document.querySelector('.toolbar [data-only-active]')
+    return { pressed: btn ? btn.getAttribute('aria-pressed') : null, on: btn ? btn.classList.contains('on') : false, groups: document.querySelectorAll('.list .group').length }
+  })
+  ok('69d 再点一下取消「仅启用」→ 组全部回来、按钮回到未按下', onlyOff69.pressed === 'false' && !onlyOff69.on && onlyOff69.groups === groupsBefore69, JSON.stringify(onlyOff69))
+  await page.locator('.toolbar [data-clear-cond]').click()
+  await wait(400)
+  eq('69e 点二段式左段「清空」→ 选中标签归零（条件清空）', await page.locator('.list .group .tags .tag.on').count(), 0)
+
+  /* 69f-69j 文件夹主视图：工具条的全选 / 取消选择 / 加入挑选单 以「含命中文件的文件夹」为单位 */
+  await page.locator('.view-switch button', { hasText: '文件夹' }).click()
+  await wait(700)
+  const fv69 = async () =>
+    page.evaluate(() => {
+      const tb = document.querySelector('.toolbar')
+      const cards = [...document.querySelectorAll('.folder-card')]
+      const btn = (sel) => { const b = tb ? tb.querySelector(sel) : null; return b ? (b.innerText || '').trim() : null }
+      return {
+        cards: cards.length,
+        selected: cards.filter((c) => c.getAttribute('aria-pressed') === 'true').length,
+        clear: btn('[data-folder-clear-sel]'),
+        all: btn('[data-folder-select-all]'),
+        add: btn('[data-folder-add-picks]'),
+        pickBadge: (() => { const b = document.querySelector('.view-switch .vs-badge'); return b ? b.innerText.trim() : '' })(),
+      }
+    })
+  const f0_69 = await fv69()
+  ok(
+    '69f 文件夹主视图：工具条显示「全选（N 个文件夹）」（N = 卡片数），未选中时没有「取消选择 / 加入挑选单」',
+    f0_69.cards >= 2 && f0_69.all === `全选（${f0_69.cards} 个文件夹）` && f0_69.clear === null && f0_69.add === null && f0_69.selected === 0,
+    JSON.stringify(f0_69),
+  )
+  await page.locator('.folder-card').first().click()
+  await wait(350)
+  const f1_69 = await fv69()
+  const firstFiles69 = await page.evaluate(() => {
+    const c = document.querySelector('.folder-card.is-selected .fc-count')
+    return c ? Number(c.innerText.replace(/[^\d]/g, '')) : 0
+  })
+  ok(
+    '69g 选中 1 个文件夹 → 工具条出现「取消选择（1 个文件夹 · X 张）」与「加入挑选单（X 张）」，X = 该夹命中数',
+    f1_69.selected === 1 && firstFiles69 > 0 && f1_69.clear === `取消选择（1 个文件夹 · ${firstFiles69} 张）` && f1_69.add === `加入挑选单（${firstFiles69} 张）`,
+    JSON.stringify({ f1_69, firstFiles69 }),
+  )
+  await page.locator('.toolbar [data-folder-select-all]').click()
+  await wait(400)
+  const f2_69 = await fv69()
+  const totalFiles69 = await page.evaluate(() => {
+    const m = document.querySelector('.fv-head') ? document.querySelector('.fv-head').innerText : ''
+    const mm = m.match(/共\s*([\d,]+)\s*张/)
+    return mm ? Number(mm[1].replace(/,/g, '')) : -1
+  })
+  ok(
+    '69h 点「全选（N 个文件夹）」→ 所有文件夹卡片都选中；取消选择 / 加入挑选单 的数量按全部命中张数计',
+    f2_69.selected === f2_69.cards && totalFiles69 > 0 && f2_69.clear === `取消选择（${f2_69.cards} 个文件夹 · ${totalFiles69} 张）` && f2_69.add === `加入挑选单（${totalFiles69} 张）`,
+    JSON.stringify({ f2_69, totalFiles69 }),
+  )
+  await page.locator('.toolbar [data-folder-add-picks]').click()
+  await wait(450)
+  const f3_69 = await fv69()
+  ok(
+    '69i 点「加入挑选单（X 张）」→ 所选文件夹里的全部命中图加入挑选单（视图切换角标 = X 张）',
+    totalFiles69 > 0 && f3_69.pickBadge === String(totalFiles69) && f3_69.selected === f2_69.cards,
+    JSON.stringify(f3_69),
+  )
+  await page.locator('.toolbar [data-folder-clear-sel]').click()
+  await wait(350)
+  const f4_69 = await fv69()
+  ok(
+    '69j 点「取消选择」→ 卡片全部取消选中、按钮消失，挑选单数量不变（只改选中）',
+    f4_69.selected === 0 && f4_69.clear === null && f4_69.add === null && f4_69.pickBadge === String(totalFiles69),
+    JSON.stringify(f4_69),
+  )
+
+  /* 69k-69o 设置里的外部程序（默认 FastStone、可改、可恢复默认）+ 右键「用外部程序打开」按设置走 */
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(650)
+  await page.locator('.topbar-right [aria-label="设置"]').click()
+  await page.waitForSelector('.diag.settings', { timeout: 5000 })
+  await wait(250)
+  const EXT_DEFAULT69 = 'E:\\Program Files (x86)\\FastStone Image Viewer\\FSViewer.exe'
+  const ext0_69 = await page.evaluate(() => {
+    const inp = document.querySelector('[data-ext-app-input]')
+    const sec = document.querySelector('.set-ext-app')
+    return { value: inp ? inp.value : null, hasReset: Boolean(document.querySelector('[data-ext-app-reset]')), tip: sec && sec.querySelector('.set-tip') ? sec.querySelector('.set-tip').innerText : '' }
+  })
+  ok(
+    '69k 设置面板有「外部程序」一项：输入框默认填 FastStone 路径、带「恢复默认」按钮、说明里写了留空含义与启动方式',
+    ext0_69.value === EXT_DEFAULT69 && ext0_69.hasReset && /FastStone/.test(ext0_69.tip) && /留空/.test(ext0_69.tip) && /open-with\.vbs/.test(ext0_69.tip),
+    JSON.stringify(ext0_69),
+  )
+  const EXT_CUSTOM69 = 'D:\\Tools\\MyViewer\\viewer.exe'
+  await page.locator('[data-ext-app-input]').fill(EXT_CUSTOM69)
+  await page.locator('[data-ext-app-input]').press('Enter')
+  await wait(450)
+  const savedExt69 = await page.evaluate(() => {
+    try { return JSON.parse(String(window.__readKey('settings') || '{}')).externalApp || '' } catch { return '' }
+  })
+  ok('69l 改路径并回车（失焦即提交）→ 写进设置 settings.externalApp = 新路径', savedExt69 === EXT_CUSTOM69, JSON.stringify(savedExt69))
+  await page.locator('.diag.settings').getByRole('button', { name: '关闭' }).click()
+  await wait(350)
+  await page.evaluate(() => {
+    window.__openedExternal = []
+    window.__menuLog = []
+    window.__copiedText = ''
+    window.__menuPick = 'openDefault'
+  })
+  await page.locator('.grid-cell').nth(0).click({ button: 'right' })
+  await wait(500)
+  const extOpen69 = await page.evaluate(() => ({ opened: window.__openedExternal || [], copied: String(window.__copiedText || '') }))
+  ok(
+    '69m 右键「用外部程序打开」按设置里的新路径走：剪贴板第 1 行 = 新路径、第 2 行 = 图片路径，并执行 open-with.vbs',
+    extOpen69.copied.split('\n')[0] === EXT_CUSTOM69 && extOpen69.copied.split('\n').length === 2 && extOpen69.opened.length === 1 && /\/open-with\.vbs$/.test(extOpen69.opened[0]),
+    JSON.stringify(extOpen69),
+  )
+  await page.locator('.topbar-right [aria-label="设置"]').click()
+  await page.waitForSelector('.diag.settings', { timeout: 5000 })
+  await wait(250)
+  await page.locator('[data-ext-app-reset]').click()
+  await wait(400)
+  const extReset69 = await page.evaluate(() => {
+    const inp = document.querySelector('[data-ext-app-input]')
+    let saved = ''
+    try { saved = JSON.parse(String(window.__readKey('settings') || '{}')).externalApp || '' } catch { saved = '' }
+    return { value: inp ? inp.value : null, saved }
+  })
+  ok('69n 点「恢复默认」→ 输入框与设置里的值都回到 FastStone 默认路径', extReset69.value === EXT_DEFAULT69 && extReset69.saved === EXT_DEFAULT69, JSON.stringify(extReset69))
+  await page.locator('.diag.settings').getByRole('button', { name: '关闭' }).click()
+  await wait(250)
+
+  const vbs69 = await page.evaluate(async () => {
+    try { const r = await fetch('/open-with.vbs'); return r.ok ? await r.text() : '' } catch (e) { return '' }
+  })
+  ok(
+    '69o 插件目录随附 open-with.vbs 启动器（读剪贴板两行路径 + WshShell.Run 启动；纯 ASCII 防止系统 ANSI 码页乱码）',
+    /clipboardData/.test(vbs69) && /WScript\.Shell/.test(vbs69) && /\.Run\b/.test(vbs69) && !/[^\x00-\x7F]/.test(vbs69),
+    'len=' + vbs69.length,
+  )
+  await page.evaluate(() => {
+    for (const k of ['picklists', 'saved-filter', 'saved-scope', 'settings']) localStorage.removeItem('__pc_store__:' + k)
   })
   await wait(150)
 

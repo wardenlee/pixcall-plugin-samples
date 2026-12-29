@@ -216,7 +216,7 @@ export function buildEntryMenu(ctx: EntryMenuCtx): MenuSpec[] {
     { id: 'reveal', label: many ? `在资源管理器中显示（${n} 个中的第 1 个）` : '在资源管理器中显示', accelerator: 'Ctrl+Enter' },
     /* v0.7.57：用系统默认程序打开（与主程序「打开方式 > 默认程序」同一意思）。
        主程序那层「多个外部软件」的选择要读注册表 + 直接起 exe，插件 API 没给这条口子，只能请系统默认程序代劳。 */
-    { id: 'openDefault', label: '用默认程序打开' },
+    { id: 'openDefault', label: '用外部程序打开' },
     { id: 'copyPath', label: '复制路径' },
     { id: 'copyImage', label: many ? '复制图片（只复制第 1 张）' : '复制图片到剪贴板' },
     { id: 'sep-1', type: 'separator' },
@@ -315,7 +315,7 @@ export function buildViewerMenu(ctx: ViewerMenuCtx): MenuSpec[] {
   // v0.7.33：查看器右键菜单这项也标上 Ctrl+Enter（与网格右键一致；原先这里没写快捷键）
   const items: MenuSpec[] = [
     { id: 'reveal', label: '在资源管理器中显示', accelerator: 'Ctrl+Enter' },
-    { id: 'openDefault', label: '用默认程序打开' },
+    { id: 'openDefault', label: '用外部程序打开' },
     { id: 'copyPath', label: '复制路径' },
   ]
   // 音频 / 视频没有位图可复制 —— 与其显示一个点了会报错的项，不如不出现

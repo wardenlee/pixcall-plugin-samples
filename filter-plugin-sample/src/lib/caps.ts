@@ -101,8 +101,12 @@ export async function entryPath(id: string): Promise<string | null> {
 
 /**
  * 绝对路径 → file:// URL（喂给 shell.openExternal）。
- * v0.7.57：Windows 路径（C://... 或宿主的 D:/...）转成 file:///D:/...；
  * 中文、空格、# 等一律 encodeURIComponent 逐段转义 —— 不转义的话带 # 的文件名会被当成 hash 截断。
+ *
+ * ⚠ v0.7.61 实测结论：**这个 URL 只有纯 ASCII 路径才打得开**。宿主 0.9.7 的 shell.openExternal
+ * 就是 Electron 的 shell.openExternal，内部先把 URL 做 GURL 规范化再交给 Windows ShellExecuteEx；
+ * 含中文的 file:// URL 哪怕百分号编码正确也报「找不到文件」(0x2)，原始宽字符 URL 反倒能开（但
+ * GURL 会把它重新编码）。所以带中文/空格路径的文件改走下面 open-with.vbs 启动器，这里只留作兜底。
  */
 export function pathToFileUrl(p: string): string {
   const norm = p.replace(/\\/g, '/')
@@ -115,18 +119,55 @@ export function pathToFileUrl(p: string): string {
 }
 
 /**
- * v0.7.57：用系统默认程序打开这个条目（主程序右键菜单里的「Open With Default Application」同一个意思）。
+ * v0.7.61：定位随插件部署的 open-with.vbs 启动器 URL。
  *
- * 为什么只有「默认程序」这一个选项：
- *   主程序里的「选择打开方式 > 各个外部图像软件」靠的是桌面端读取注册表里的文件关联列表、
- *   再直接启动对应 exe；插件 API（pixcall.shell / request 白名单）只给了 shell.openExternal，
- *   既不能枚举本机装了哪些图像软件，也不能带参数启动指定 exe —— 所以插件这边只能请系统用默认程序打开。
- *   （查过宿主 0.9.7 的 plugin-preload/request 白名单，里面没有 open-with 类方法。）
+ * 插件页面自己就是一个 file:// URL（宿主用 file://.../index.prod.html 加载），
+ * 所以把最后的文件名换成 open-with.vbs 就得到启动器地址；e2e 里页面挂在 http 上也能算出来。
+ * 两种情况下返回 null（调用方退回 shell.openExternal + file URL）：
+ *   · 不是插件页面（vite dev / 没有 location）—— dev 下没有 .vbs 可执行；
+ *   · 启动器路径含非 ASCII（例如 Windows 用户名是中文）—— file:// 里会被百分号编码，ShellExecute 找不到。
  */
-export async function openEntryWithDefault(id: string): Promise<string> {
+function externalLauncherUrl(): string | null {
+  try {
+    const href = typeof location !== 'undefined' ? location.href : ''
+    if (!href) return null
+    const page = new URL(href)
+    const isPluginPage = page.protocol === 'file:' || /index\.prod\.html$/i.test(page.pathname)
+    if (!isPluginPage) return null
+    const u = new URL('open-with.vbs', page.href)
+    const decoded = decodeURIComponent(u.pathname)
+    if (/[^\x20-\x7E]/.test(decoded)) return null
+    return u.href
+  } catch {
+    return null
+  }
+}
+
+/**
+ * v0.7.57 / v0.7.61：用外部程序打开这个条目（右键「用外部程序打开」）。
+ *
+ * 为什么是「外部程序」而不是主程序里的「选择打开方式 > 多个外部图像软件」：
+ *   主程序靠桌面端读注册表文件关联、直接启动对应 exe；插件 API（pixcall.shell / request 白名单）
+ *   只有 shell.openExternal，既不能枚举本机装了哪些软件，也不能带参数启动指定 exe。
+ *   v0.7.61 起改为：外部程序路径在设置里配置（默认 FastStone Image Viewer），
+ *   启动器 open-with.vbs 通过剪贴板接收「程序 + 文件」两行原始路径，再用 ShellExecute 启动 ——
+ *   这样中文/空格路径也能用，程序没配/路径失效时自动退回系统默认程序。
+ */
+export async function openEntryWithDefault(id: string, externalApp = ''): Promise<string> {
   const p = await entryPath(id)
   if (!p) throw new Error('宿主没给出这个条目的绝对路径')
-  await pixcall.shell.openExternal(pathToFileUrl(p))
+  // 双引号会让启动器拼命令时串位；Windows 路径本身也不允许引号，这里直接剔掉防御一下
+  const exe = String(externalApp || '').replace(/"/g, '').trim()
+  const safePath = p.replace(/"/g, '')
+  const launcher = externalLauncherUrl()
+  if (launcher) {
+    // 第 1 行 = 外部程序（可为空 → 启动器退回系统默认程序），第 2 行 = 文件
+    await pixcall.clipboard.copyText(`${exe}\n${safePath}`)
+    await pixcall.shell.openExternal(launcher)
+    return p
+  }
+  // 兜底：没有启动器（dev / 安装路径含中文）→ 老办法，只能开纯 ASCII 路径
+  await pixcall.shell.openExternal(pathToFileUrl(safePath))
   return p
 }
 

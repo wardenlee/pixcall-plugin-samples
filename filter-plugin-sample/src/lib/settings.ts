@@ -85,7 +85,15 @@ export interface Settings {
   scopePinSide: 'left' | 'right'
   /** v0.7.54：启动时右侧主视图默认打开哪个视图（筛选 / 看图 / 文件夹 / 挑选单）；默认筛选 */
   startView: StartView
+  /**
+   * v0.7.61：右键「用外部程序打开」使用的外部程序绝对路径（默认 FastStone Image Viewer）。
+   * 留空 = 用系统默认程序打开。改这里即可换软件（设置面板里留了输入框与「恢复默认」）。
+   */
+  externalApp: string
 }
+
+/** v0.7.61：外部程序默认路径（用户 2026-12-29 指定：FastStone Image Viewer） */
+export const DEFAULT_EXTERNAL_APP = 'E:\\Program Files (x86)\\FastStone Image Viewer\\FSViewer.exe'
 
 /** v0.7.54：启动时默认视图（右侧主视图） */
 export type StartView = 'filter' | 'grid' | 'folders' | 'picks'
@@ -122,6 +130,7 @@ export const DEFAULT_SETTINGS: Settings = {
   historyRows: DEFAULT_HISTORY_ROWS,
   scopePinSide: 'left',
   startView: 'filter',
+  externalApp: DEFAULT_EXTERNAL_APP,
 }
 
 const SETTINGS_KEY = 'settings'
@@ -145,6 +154,7 @@ function fresh(): Settings {
     historyRows: DEFAULT_HISTORY_ROWS,
     scopePinSide: 'left',
     startView: 'filter',
+    externalApp: DEFAULT_EXTERNAL_APP,
   }
 }
 
@@ -235,6 +245,8 @@ export async function loadSettings(): Promise<Settings> {
         o.startView === 'grid' || o.startView === 'folders' || o.startView === 'picks'
           ? o.startView
           : 'filter',
+      // v0.7.61：外部程序路径（老数据没有这个字段 → 默认 FastStone；空串是合法值 = 用系统默认程序，要保留）
+      externalApp: typeof o.externalApp === 'string' ? o.externalApp : DEFAULT_EXTERNAL_APP,
     }
   } catch {
     return fresh()
