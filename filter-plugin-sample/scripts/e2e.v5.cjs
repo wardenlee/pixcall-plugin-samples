@@ -9305,6 +9305,131 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     localStorage.removeItem('__pc_store__:recent-folders')
   })
 
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 65. v0.7.56：向上切换时选中行不能被 sticky 库根行盖住（仍要立刻出现在可见区）；向下/向上都可见
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 65. v0.7.56（单选切换滚动跟随：向上不被库根行挡住） ==')
+  const longFolders65 = [
+    { id: '1', name: '01-参考库', parentId: '0', fileCount: 300, inTrash: false },
+    ...Array.from({ length: 60 }, (_, i) => ({
+      id: 'L' + String(i + 1).padStart(2, '0'),
+      name: '滚动测试夹' + String(i + 1).padStart(2, '0'),
+      parentId: '1',
+      fileCount: 5,
+      inTrash: false,
+    })),
+  ]
+  await page.evaluate((fs) => {
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith('__pc_store__:')) localStorage.removeItem(k)
+    }
+    localStorage.setItem('__f44_folders', JSON.stringify(fs))
+    localStorage.setItem('__pc_store__:settings', JSON.stringify({ scopeSingle: true }))
+  }, longFolders65)
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.getByRole('button', { name: '扫描', exact: true }).click()
+  await page.waitForFunction(() => /扫描完成|缓存已保存|缓存保存失败/.test(document.body.innerText), null, { timeout: 20000 })
+  await wait(800)
+  await page.locator('.view-switch button', { hasText: '筛选' }).click()
+  await wait(450)
+  if ((await page.locator('.scope-panel').count()) === 0) {
+    await page.locator('.scope-caret').click()
+    await page.waitForSelector('.scope-panel')
+  }
+  await wait(300)
+  const single65 = page.locator('.scope-bulk-row input[data-single="1"]')
+  if (!(await single65.isChecked())) await single65.check()
+  await wait(250)
+  await page.evaluate(() => document.activeElement && document.activeElement.blur())
+  const geom65 = () =>
+    page.evaluate(() => {
+      const list = document.querySelector('.scope-panel .folder-list')
+      const root = list && list.querySelector('.folder-row-wrap.is-root-fixed')
+      const on = list && list.querySelector('.folder-row-wrap.on')
+      if (!list || !on) return null
+      const lr = list.getBoundingClientRect()
+      const nr = on.getBoundingClientRect()
+      const rr = root ? root.getBoundingClientRect() : null
+      const coverBottom = rr ? Math.max(lr.top, rr.bottom) : lr.top
+      return {
+        id: on.dataset.folderId,
+        scrollTop: Math.round(list.scrollTop),
+        visible: nr.top >= coverBottom - 0.6 && nr.bottom <= lr.bottom + 0.6,
+        top: Math.round(nr.top),
+        bottom: Math.round(nr.bottom),
+        listTop: Math.round(lr.top),
+        listBottom: Math.round(lr.bottom),
+        coverBottom: Math.round(coverBottom),
+        scrollH: list.scrollHeight,
+        clientH: list.clientHeight,
+      }
+    })
+  /* 向下走 35 步：列表要跟着往下滚，选中行始终可见 */
+  let downBad65 = []
+  for (let i = 0; i < 35; i += 1) {
+    await page.keyboard.press('ArrowDown')
+    await wait(95)
+    const g = await geom65()
+    if (!g || !g.visible) downBad65.push({ step: i + 1, g })
+  }
+  const gDown65 = await geom65()
+  ok(
+    '65a 按 ↓ 连走 35 步到 L35：列表跟着向下滚，每一步选中行都在可见区（不被库根行或底边挡住）',
+    Boolean(gDown65) && gDown65.id === 'L35' && downBad65.length === 0 && gDown65.scrollTop > 0,
+    JSON.stringify({ last: gDown65, bad: downBad65.slice(0, 2) }),
+  )
+  ok('65a 前置：列表确实可滚（scrollHeight > clientHeight），向下已滚动', Boolean(gDown65) && gDown65.scrollH > gDown65.clientH && gDown65.scrollTop > 0, JSON.stringify(gDown65 && { scrollH: gDown65.scrollH, clientH: gDown65.clientH, scrollTop: gDown65.scrollTop }))
+  /* 向上走回 34 步：会跨过当前可见区上沿触发向上滚动 —— 每一步选中行都必须露在 sticky 库根行下面（修复点） */
+  let upBad65 = []
+  const upTops65 = []
+  for (let i = 0; i < 34; i += 1) {
+    await page.keyboard.press('ArrowUp')
+    await wait(95)
+    const g = await geom65()
+    if (g) upTops65.push({ id: g.id, scrollTop: g.scrollTop, visible: g.visible })
+    if (!g || !g.visible) upBad65.push({ step: i + 1, g })
+  }
+  const gUp65 = await geom65()
+  const upScrolledBack65 = upTops65.some((x, i) => i > 0 && x.scrollTop < upTops65[i - 1].scrollTop)
+  ok(
+    '65b 按 ↑ 连走 34 步回到第一个（L01）：向上滚时选中行始终在可见区（不被 sticky 库根行盖住）——旧实现向上滚会贴顶被盖',
+    Boolean(gUp65) && gUp65.id === 'L01' && upBad65.length === 0 && gUp65.scrollTop === 0 && gUp65.visible,
+    JSON.stringify({ last: gUp65, bad: upBad65.slice(0, 2), tops: upTops65.slice(0, 4) }),
+  )
+  ok('65b 向上过程中确实发生了列表回滚（scrollTop 一路减小）', upTops65.length === 34 && upScrolledBack65 && upTops65[33].scrollTop === 0, JSON.stringify(upTops65.slice(-3)))
+  /* 滚轮向上同样验证：先键盘 ↓ 到较深位置，再在列表上滚轮 ↑ 连滚 25 次，每一步都要可见 */
+  for (let i = 0; i < 50; i += 1) {
+    await page.keyboard.press('ArrowDown')
+    await wait(55)
+  }
+  await wait(250)
+  const gDeep65 = await geom65()
+  const lb65 = await page.locator('.scope-panel .folder-list').boundingBox()
+  await page.mouse.move(Math.round(lb65.x + lb65.width / 2), Math.round(lb65.y + Math.min(lb65.height / 2, 120)))
+  let wheelBad65 = []
+  let wheelSmoke = null
+  for (let i = 0; i < 25; i += 1) {
+    await page.mouse.wheel(0, -120)
+    await wait(230)
+    const g = await geom65()
+    if (i === 24) wheelSmoke = g
+    if (!g || !g.visible) wheelBad65.push({ step: i + 1, g })
+  }
+  const gWheel65 = await geom65()
+  ok(
+    '65c 在列表上滚轮向上连滚 25 次：每一步选中行都在可见区（不被库根行挡住），范围一路向上切换且列表回滚',
+    Boolean(gDeep65) && Boolean(gWheel65) && wheelBad65.length === 0 && gWheel65.id !== gDeep65.id && gWheel65.scrollTop < gDeep65.scrollTop,
+    JSON.stringify({ deep: gDeep65 && { id: gDeep65.id, scrollTop: gDeep65.scrollTop }, last: gWheel65 && { id: gWheel65.id, scrollTop: gWheel65.scrollTop }, bad: wheelBad65.slice(0, 2), smoke: wheelSmoke && wheelSmoke.id }),
+  )
+  await page.evaluate(() => {
+    localStorage.removeItem('__f44_folders')
+    localStorage.removeItem('__pc_store__:recent-folders')
+  })
+  if ((await page.locator('.scope-panel').count()) > 0) await page.keyboard.press('Escape')
+  await wait(200)
+
   /* 收尾 */
   await page.evaluate(() => {
     for (const k of ['saved-filter', 'saved-scope', 'picklists', 'picklist', 'recent-tags', 'folder-impressions', 'settings', 'last-error']) {

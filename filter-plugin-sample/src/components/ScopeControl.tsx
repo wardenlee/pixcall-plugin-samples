@@ -590,14 +590,30 @@ export function ScopeControl({
       }
       if (!next || next === cur) return false
       onReplaceFolders([next])
-      // 面板开着/常驻时让新选中的夹滚到可见处（行在列表里才滚；找不到就忽略）
+      // 面板开着/常驻时让新选中的夹立刻出现在可见区（只滚 .folder-list 自己；找不到就忽略）
       window.requestAnimationFrame(() => {
-        for (const node of document.querySelectorAll<HTMLElement>('.folder-row-wrap')) {
-          if (node.dataset.folderId === next) {
-            node.scrollIntoView({ block: 'nearest' })
+        const list = listRef.current
+        if (!list) return
+        let node: HTMLElement | null = null
+        for (const n of list.querySelectorAll<HTMLElement>('.folder-row-wrap')) {
+          if (n.dataset.folderId === next) {
+            node = n
             break
           }
         }
+        if (!node) return
+        const lr = list.getBoundingClientRect()
+        const nr = node.getBoundingClientRect()
+        /* ★ v0.7.56：库根行 sticky 固定在列表顶部 → `scrollIntoView({block:'nearest'})` 向上切时会把选中行
+           贴到列表最上沿、正好被库根行盖住（看起来「滚出显示范围」）；向下切贴底边则没事（这就是向上/向下不对称的原因）。
+           改成自己算 scrollTop：上边留出 sticky 库根行高度 + 2px，下边留 2px；只动 .folder-list，不惊动外层。 */
+        const root = list.querySelector<HTMLElement>('.folder-row-wrap.is-root-fixed')
+        /* 库根行实际盖到哪：取它当前矩形底边（含列表 padding-top 的偏移），不能只加 height */
+        const coverBottom = root ? Math.max(lr.top, root.getBoundingClientRect().bottom) : lr.top
+        const topEdge = coverBottom + 2
+        const bottomEdge = lr.bottom - 2
+        if (nr.top < topEdge) list.scrollTop -= topEdge - nr.top
+        else if (nr.bottom > bottomEdge) list.scrollTop += nr.bottom - bottomEdge
       })
       return true
     },
