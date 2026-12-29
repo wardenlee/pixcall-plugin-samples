@@ -34,6 +34,7 @@ export function ScopeControl({
   onClearRecent,
   pinned = false,
   pinWidth = 360,
+  pinSide = 'left',
   onPinWidth,
   folderSort,
   onChangeFolderSort,
@@ -44,6 +45,9 @@ export function ScopeControl({
   onTogglePinnedFolder,
   expandedFolders,
   onSaveExpandedFolders,
+  scopeSingle,
+  onChangeScopeSingle,
+  historyRows,
 }: {
   scope: Scope
   tree: FolderTree
@@ -86,6 +90,13 @@ export function ScopeControl({
   /** v0.7.49：上次手动展开过的文件夹 id（跨重启记住） */
   expandedFolders: string[]
   onSaveExpandedFolders: (ids: string[]) => void
+  /** v0.7.52：常驻位置（左 / 右） */
+  pinSide?: 'left' | 'right'
+  /** v0.7.52：「单选」开关（点文件夹只选它一个） */
+  scopeSingle: boolean
+  onChangeScopeSingle: (on: boolean) => void
+  /** v0.7.52：历史区展开时显示的行数（2–30，来自设置） */
+  historyRows: number
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -93,6 +104,8 @@ export function ScopeControl({
   const [bulkMode, setBulkMode] = useState<'replace' | 'append'>('replace')
   /** 「只看已选」：列表只列已选中的文件夹（含不在当前搜索结果里的） */
   const [onlySelected, setOnlySelected] = useState(false)
+  /** v0.7.52：「历史」展开（2 行 ↔ N 行）；不落盘，每次打开默认折叠 */
+  const [historyOpen, setHistoryOpen] = useState(false)
   /* v0.7.49：展开状态初始 = 设置里记住的（上次手动点开过的）；打开面板时仍会补顶层 + 已选祖先 */
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(expandedFolders))
   const savedExpandedRef = useRef(expandedFolders)
@@ -141,8 +154,9 @@ export function ScopeControl({
   const onGripMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const st = dragRef.current
     if (!st) return
-    // 面板在左边：鼠标往右拖 = 变宽
-    const w = Math.max(PIN_MIN, Math.min(PIN_MAX, Math.round(st.w + (e.clientX - st.x))))
+    // v0.7.52：面板在左边 → 往右拖变宽；固定在右边 → 往左拖（dx 为负）变宽
+    const dx = e.clientX - st.x
+    const w = Math.max(PIN_MIN, Math.min(PIN_MAX, Math.round(st.w + (pinSide === 'right' ? -dx : dx))))
     lastW.current = w
     setDragW(w)
   }
@@ -249,8 +263,14 @@ export function ScopeControl({
     const on = selectedSet.has(id)
     return { on, partial: !on && partialSet.has(id) }
   }
-  /** 行点击：普通模式走 onToggleFolder；排除模式就地改排除清单 */
+  /** 行点击：单选模式=切换成只选它（再点唯一已选夹=取消）；普通模式走 onToggleFolder；排除模式就地改排除清单 */
   const clickRow = (id: string) => {
+    if (scopeSingle) {
+      const isOnlyThis = scope.kind === 'folders' && selectedTop.length === 1 && selectedTop[0] === id
+      if (isOnlyThis) onSelectAll()
+      else onReplaceFolders([id])
+      return
+    }
     if (!isExclude) {
       onToggleFolder(id)
       return
@@ -550,8 +570,9 @@ export function ScopeControl({
     return out
   }, [onlySelected, isExclude, selected, shownIdSet, tree])
 
-  /** 全选复选框：替换模式=换成搜索结果；追加模式=并入 */
+  /** 全选复选框：替换模式=换成搜索结果；追加模式=并入（单选模式下禁用） */
   const onBulkCheck = () => {
+    if (scopeSingle) return
     if (bulkMode === 'replace') {
       if (allChecked) onSelectFolders(bulkIds, false)
       else onReplaceFolders(bulkIds)
@@ -633,7 +654,7 @@ export function ScopeControl({
 
       {showPanel && (
         <div
-          className={`scope-panel${pinned ? ' is-pinned' : ''}`}
+          className={`scope-panel${pinned ? ' is-pinned' : ''}${pinned && pinSide === 'right' ? ' is-right' : ''}`}
           role={pinned ? 'complementary' : 'dialog'}
           aria-label="筛选范围"
           style={pinned ? { width: dragW ?? pinWidth } : undefined}
@@ -689,47 +710,94 @@ export function ScopeControl({
             <div className="scope-note">还没有全库数据：先点「扫描」一次，才能按文件夹筛选（结果会缓存，之后各文件夹通用）。</div>
           )}
 
+          {/* v0.7.52：历史记录 + 「历史|清空」包进浅蓝圆角框（同右侧「最近使用」框）；去掉开头「最近」字样 */}
           {recentFolders.length > 0 && (
-            <div className="scope-recent">
-              <span className="hint">最近</span>
-              {recentFolders.slice(0, 5).map((id) => {
-                const f = tree.byId.get(id)
-                if (!f) return null
-                return (
-                  <button
-                    type="button"
-                    key={id}
-                    className={`scope-recent-btn${selectedSet.has(id) ? ' on' : ''}`}
-                    onClick={() => onToggleFolder(id)}
-                    title={folderPath(tree, id)}
-                  >
-                    {f.name}
-                  </button>
-                )
-              })}
-              <button type="button" className="scope-recent-clear" onClick={onClearRecent} title="清空最近使用">
-                清空
-              </button>
+            <div className="scope-recent scope-history" data-history-box="1">
+              <div
+                className="scope-history-list"
+                data-history-open={historyOpen ? '1' : '0'}
+                style={{ ['--hist-rows' as string]: String(historyOpen ? historyRows : 2) }}
+              >
+                {recentFolders.map((id) => {
+                  const f = tree.byId.get(id)
+                  if (!f) return null
+                  return (
+                    <button
+                      type="button"
+                      key={id}
+                      className={`scope-recent-btn${selectedSet.has(id) ? ' on' : ''}`}
+                      onClick={() => onToggleFolder(id)}
+                      title={folderPath(tree, id)}
+                    >
+                      {f.name}
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="scope-hist-mode" role="group" aria-label="历史记录">
+                <button
+                  type="button"
+                  className={historyOpen ? 'on' : ''}
+                  aria-pressed={historyOpen}
+                  data-history-toggle="1"
+                  onClick={() => setHistoryOpen((v) => !v)}
+                  title={historyOpen ? `收起历史（回到 2 行）` : `展开历史（最多 ${historyRows} 行，文件夹区相应变矮）`}
+                >
+                  历史
+                </button>
+                <button
+                  type="button"
+                  data-history-clear="1"
+                  onClick={() => {
+                    setHistoryOpen(false)
+                    onClearRecent()
+                  }}
+                  title="清空历史记录"
+                >
+                  清空
+                </button>
+              </div>
             </div>
           )}
 
           {/* v0.7.20：搜索框与「替换 / 追加」同一行（替换/追加是"全选"的语义开关，贴着全选更近没用，
               贴着搜索框反而能一眼看出"它影响的是搜索结果"） */}
           <div className="scope-search-row">
-            <input
-              ref={searchRef}
-              className="input scope-search"
-              placeholder={foldersLoaded ? '搜索文件夹…' : '文件夹列表加载中…'}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {/* v0.7.47：「全选全部/全选结果」复选框从第 4 行挪到搜索框后面（搜索框相应变窄） */}
+            <div className="scope-search-wrap">
+              <input
+                ref={searchRef}
+                className="input scope-search"
+                placeholder={foldersLoaded ? '搜索文件夹…' : '文件夹列表加载中…'}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              {/* v0.7.52：搜索框清除图标（有内容才显示） */}
+              {query.length > 0 && (
+                <button
+                  type="button"
+                  className="scope-search-clear"
+                  data-search-clear="1"
+                  aria-label="清除搜索内容"
+                  title="清除搜索内容"
+                  onClick={() => {
+                    setQuery('')
+                    searchRef.current?.focus()
+                  }}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+            {/* v0.7.47：「全选全部/全选结果」复选框从第 4 行挪到搜索框后面（搜索框相应变窄）
+                v0.7.52：不搜索时文案改「全部（N）」；单选模式下禁用批量 */}
             <label
               className="check scope-all-check"
               title={
-                bulkMode === 'replace'
-                  ? '勾选 = 把已选范围换成当前搜索结果；取消 = 只去掉结果内的勾选'
-                  : '勾选/取消当前搜索结果里的全部文件夹（不动结果外的已选）'
+                scopeSingle
+                  ? '单选模式中不可用（先取消「单选」）'
+                  : bulkMode === 'replace'
+                    ? '勾选 = 把已选范围换成当前搜索结果；取消 = 只去掉结果内的勾选'
+                    : '勾选/取消当前搜索结果里的全部文件夹（不动结果外的已选）'
               }
             >
               <input
@@ -737,17 +805,18 @@ export function ScopeControl({
                 type="checkbox"
                 checked={allChecked}
                 onChange={onBulkCheck}
-                disabled={bulkIds.length === 0}
+                disabled={bulkIds.length === 0 || scopeSingle}
               />
-              {searching ? `全选结果（${bulkIds.length}）` : `全选全部（${bulkIds.length}）`}
+              {searching ? `全选结果（${bulkIds.length}）` : `全部（${bulkIds.length}）`}
             </label>
             <div className="scope-mode" role="group" aria-label="全选方式">
               <button
                 type="button"
                 className={bulkMode === 'replace' ? 'on' : ''}
                 aria-pressed={bulkMode === 'replace'}
+                disabled={scopeSingle}
                 onClick={() => setBulkMode('replace')}
-                title="全选 = 用当前搜索结果替换已选范围（默认）"
+                title={scopeSingle ? '单选模式中不可用（先取消「单选」）' : '全选 = 用当前搜索结果替换已选范围（默认）'}
               >
                 替换
               </button>
@@ -755,58 +824,72 @@ export function ScopeControl({
                 type="button"
                 className={bulkMode === 'append' ? 'on' : ''}
                 aria-pressed={bulkMode === 'append'}
+                disabled={scopeSingle}
                 onClick={() => setBulkMode('append')}
-                title="全选 = 把当前搜索结果加入已选范围（保留结果外的已选）"
+                title={scopeSingle ? '单选模式中不可用（先取消「单选」）' : '全选 = 把当前搜索结果加入已选范围（保留结果外的已选）'}
               >
                 追加
               </button>
             </div>
           </div>
 
-          {/* v0.7.47：第 4 行 = 全库 · 反选 · 仅已选 · 已选数据（一行展示，不换行） */}
+          {/* v0.7.52：第 4 行 = 4 合 1 分段按钮（全库 | 反选 | 仅已选 | 仅命中）+ 单选 + 已选数据 */}
           <div className="scope-bulk">
             <div className="scope-bulk-row">
-              <button
-                type="button"
-                className={`scope-quick-btn${scope.kind === 'all' ? ' on' : ''}`}
-                data-scope-all="1"
-                onClick={onSelectAll}
-                title="整库（不限制文件夹）"
-              >
-                {/* v0.7.35：全库按钮不再带数量（顶部已有「总 N」统计，用户要求去掉重复数字） */}
-                <IconLibrary size={13} />
-                <span>全库</span>
-              </button>
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={onInvertClick}
-                disabled={invertDisabled}
-                title={invertTitle}
-              >
-                反选
-              </button>
-              <button
-                type="button"
-                className={`btn-ghost scope-only${onlySelected ? ' on' : ''}`}
-                aria-pressed={onlySelected}
-                onClick={() => setOnlySelected((v) => !v)}
-                title="只列出已选中的文件夹（含不在当前搜索结果里的）"
-              >
-                仅已选
-              </button>
-              {/* v0.7.49：只看有命中（默认关、记住） */}
+              <div className="scope-bulk-mode" role="group" aria-label="范围与文件夹列表">
+                <button
+                  type="button"
+                  className={`scope-quick-btn${scope.kind === 'all' && !isExclude ? ' on' : ''}`}
+                  data-scope-all="1"
+                  onClick={onSelectAll}
+                  title="整库（不限制文件夹）"
+                >
+                  {/* v0.7.35：全库不带数量（顶部已有「总 N」） */}
+                  <IconLibrary size={13} />
+                  <span>全库</span>
+                </button>
+                <button
+                  type="button"
+                  data-invert="1"
+                  onClick={onInvertClick}
+                  disabled={invertDisabled || scopeSingle}
+                  title={scopeSingle ? '单选模式中不可用（先取消「单选」）' : invertTitle}
+                >
+                  反选
+                </button>
+                <button
+                  type="button"
+                  className={`scope-only${onlySelected ? ' on' : ''}`}
+                  data-only-selected="1"
+                  aria-pressed={onlySelected}
+                  onClick={() => setOnlySelected((v) => !v)}
+                  title="仅已选：只列出已选中的文件夹（含不在当前搜索结果里的；点一下开/关）"
+                >
+                  仅已选
+                </button>
+                <button
+                  type="button"
+                  className={`scope-hit-only${scopeOnlyHit ? ' on' : ''}`}
+                  data-hit-only="1"
+                  aria-pressed={scopeOnlyHit}
+                  onClick={() => onChangeScopeOnlyHit(!scopeOnlyHit)}
+                  title="仅命中：只显示当前筛选下有命中的文件夹（隐藏 0 命中的；上级路径自动保留；点一下开/关）"
+                >
+                  仅命中
+                </button>
+              </div>
+              {/* v0.7.52：「单选」勾选框：点文件夹只切换选它一个，不复选多个（记住） */}
               <label
-                className="check scope-hit-only"
-                title="只看有命中的文件夹：隐藏当前筛选下没有命中的文件夹（上级路径自动保留）"
+                className="check scope-single"
+                title="单选：点文件夹时只选它一个（再点当前唯一已选的夹 = 取消回全库）；单选开着时批量按钮（全部/替换/追加/反选）不可用"
               >
                 <input
                   type="checkbox"
-                  checked={scopeOnlyHit}
-                  onChange={(e) => onChangeScopeOnlyHit(e.target.checked)}
-                  data-hit-only="1"
+                  checked={scopeSingle}
+                  onChange={(e) => onChangeScopeSingle(e.target.checked)}
+                  data-single="1"
                 />
-                只看有命中
+                单选
               </label>
               <span className="hint scope-selcount" title="当前筛选范围 = 已选文件夹 / 全库 − 排除">
                 {isExclude

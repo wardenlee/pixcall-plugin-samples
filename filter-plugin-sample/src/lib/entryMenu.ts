@@ -246,6 +246,10 @@ export function buildEntryMenu(ctx: EntryMenuCtx): MenuSpec[] {
        面板里能搜索/看全部/新建，功能不减，还少一层菜单。 */
     { id: 'board.open', label: boardOpenLabel(ctx.boards), accelerator: 'B' },
     { id: 'tag', label: '打标签…', accelerator: 'T' },
+    /* v0.7.51：与主程序对齐的「复制图片全部标签 / 粘贴全部标签」（Ctrl+Shift+C / Ctrl+Shift+V）。
+       accelerator 只是显示，真正接键在 App 的窗口 keydown；右键永远只作用「右键点中的这一张」。 */
+    { id: 'copyTags', label: '复制图片全部标签', accelerator: 'Ctrl+Shift+C' },
+    { id: 'pasteTags', label: '粘贴全部标签', accelerator: 'Ctrl+Shift+V' },
     /* v0.7.6：原来是单向的「专注此文件夹」，v0.7.17 拆成互斥的两项。
        「仅筛选」= 范围收到这个夹、**条件照旧**（老行为，只是名字改准了）；
        「专注」  = 范围收到这个夹、**条件暂时不用**，看这个夹的全部。
@@ -325,6 +329,10 @@ export function buildViewerMenu(ctx: ViewerMenuCtx): MenuSpec[] {
     ...pickItems,
     { id: 'board.open', label: boardOpenLabel(ctx.boards), accelerator: 'B' },
     { id: 'tag', label: '打标签…', accelerator: 'T' },
+    /* v0.7.51：与主程序对齐的「复制图片全部标签 / 粘贴全部标签」（Ctrl+Shift+C / Ctrl+Shift+V）。
+       accelerator 只是显示，真正接键在 App 的窗口 keydown；右键永远只作用「右键点中的这一张」。 */
+    { id: 'copyTags', label: '复制图片全部标签', accelerator: 'Ctrl+Shift+C' },
+    { id: 'pasteTags', label: '粘贴全部标签', accelerator: 'Ctrl+Shift+V' },
   )
 
   // 视图段：两个都是"看情况才存在"，条件不满足就整项不出现（不留灰块占地方）

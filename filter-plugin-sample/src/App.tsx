@@ -63,6 +63,8 @@ import {
 } from './lib/pickLists'
 import { ImageGrid, ImageViewer, type GridSize, type SelectMode } from './components/ImageViews'
 import { ComparePicker, CompareView } from './components/CompareView'
+import { resolveCompareSource, stepCompareId } from './lib/compareNav'
+import { formatTagClipboard, parseTagClipboard } from './lib/tagClipboard'
 import { FilterList } from './components/FilterList'
 import { FolderView, type FolderSelectHandler } from './components/FolderView'
 import { PickList } from './components/PickList'
@@ -78,6 +80,8 @@ import { useWindowStage } from './hooks/useWindowStage'
 import {
   DEFAULT_SCOPE_PIN_WIDTH,
   DEFAULT_VIEWER_INFO_WIDTH,
+  HISTORY_ROWS_MAX,
+  HISTORY_ROWS_MIN,
   loadSettings,
   saveSettings,
   type ClickMode,
@@ -136,7 +140,8 @@ const SAVED_FILTER_KEY = 'saved-filter'
 const SAVED_SCOPE_KEY = 'saved-scope'
 const RECENT_FOLDERS_KEY = 'recent-folders'
 /** v0.7.37：最近使用记录保留 30 个（顶部「最近」那排仍只显示 5 个；面板「最近」排序用全部） */
-const RECENT_FOLDERS_LIMIT = 30
+/* v0.7.52：历史区展开行数可到 30 行 → 历史保存上限 30 → 100 条 */
+const RECENT_FOLDERS_LIMIT = 100
 /**
  * v0.7.38：「最近」排序用的「最近操作印象」记录（与顶部「最近」那排的 range 记录分开两份）：
  *   看图 / 对比 / 加入挑选单 / 加入看板 / 打标签成功 → 把图片所在文件夹「连同整条上级路径」挪到最前；
@@ -273,6 +278,13 @@ export default function App() {
   const [pinnedFolders, setPinnedFolders] = useState<string[]>([])
   /** 手动展开过的文件夹 id（关面板/重启后仍记得展开） */
   const [expandedFolders, setExpandedFolders] = useState<string[]>([])
+  /* ── v0.7.52：单选 / 历史展开行数 / 常驻位置 ── */
+  /** 单选：点文件夹只切换选它一个（默认关、记住） */
+  const [scopeSingle, setScopeSingle] = useState(false)
+  /** 历史区展开时显示几行（2–30，默认 10；折叠固定 2 行） */
+  const [historyRows, setHistoryRows] = useState(10)
+  /** 常驻面板固定在哪一侧（默认左 = 老行为） */
+  const [scopePinSide, setScopePinSide] = useState<'left' | 'right'>('left')
   /** 当前这张图的宿主详情（description / size / 时间等只有宿主有，扫描缓存里没有） */
   const [viewerDetail, setViewerDetail] = useState<EntryDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
@@ -284,6 +296,8 @@ export default function App() {
   /** 当前选中的条目（v0.5.0 起不限张数；对比只取前 4 张） */
   const [selection, setSelection] = useState<string[]>([])
   const [compareOpen, setCompareOpen] = useState<string[] | null>(null)
+  /** v0.7.51：对比里「当前格」下标（null = 未点选；点某格后可滚轮/缩略图切换它的图） */
+  const [compareActive, setCompareActive] = useState<number | null>(null)
   const [pickerOpen, setPickerOpen] = useState<string[] | null>(null)
   const [toast, setToast] = useState('')
   const [diagOpen, setDiagOpen] = useState(false)
@@ -430,6 +444,9 @@ export default function App() {
           scopeOnlyHit: false,
           scopePinnedFolders: [] as string[],
           scopeExpandedFolders: [] as string[],
+          scopeSingle: false,
+          historyRows: 10,
+          scopePinSide: 'left' as const,
         })),
         loadRecentTags().catch(() => [] as string[]),
         readImpressionFolders().catch(() => [] as string[]),
@@ -446,6 +463,9 @@ export default function App() {
       setScopeOnlyHit(prefs.scopeOnlyHit)
       setPinnedFolders(prefs.scopePinnedFolders)
       setExpandedFolders(prefs.scopeExpandedFolders)
+      setScopeSingle(prefs.scopeSingle)
+      setHistoryRows(prefs.historyRows)
+      setScopePinSide(prefs.scopePinSide)
       setTagSort(prefs.tagSort)
       setRecentTagIds(recentTags)
       setImpressionFolders(impressionList)
@@ -696,6 +716,123 @@ export default function App() {
       markImpressionFolders(add)
     },
     [allById, tree, markImpressionFolders],
+  )
+
+  /* ══════════════ v0.7.51：复制图片全部标签 / 粘贴全部标签 ══════════════ */
+
+  /** 标签 id → 名字 / 顺序（按筛选页分组顺序）；名字 → id 用于粘贴时先认本地已有标签 */
+  const tagLookup = useMemo(() => {
+    const nameById = new Map<string, string>()
+    const order = new Map<string, number>()
+    const idByName = new Map<string, string>()
+    let i = 0
+    for (const g of groups) {
+      for (const t of g.tags) {
+        const nm = String(t.name ?? '').trim()
+        if (!nameById.has(t.id)) {
+          nameById.set(t.id, t.name)
+          order.set(t.id, i)
+          i += 1
+        }
+        if (nm && !idByName.has(nm)) idByName.set(nm, t.id)
+      }
+    }
+    return { nameById, order, idByName }
+  }, [groups])
+
+  /** 复制这张图的全部标签名到剪贴板（一行一个，顺序跟筛选页分组一致） */
+  const copyAllTags = useCallback(
+    async (entryId: string) => {
+      const e = allById.get(entryId)
+      if (!e) {
+        notify('找不到这张图')
+        return
+      }
+      const ids = [...new Set(e.tagIds)].sort(
+        (a, b) => (tagLookup.order.get(a) ?? 1e9) - (tagLookup.order.get(b) ?? 1e9),
+      )
+      const names = ids.map((id) => tagLookup.nameById.get(id)).filter((n): n is string => Boolean(n))
+      if (names.length === 0) {
+        notify('这张图没有标签，没有可复制的')
+        return
+      }
+      const text = formatTagClipboard(names)
+      try {
+        await copyText(text)
+      } catch (err) {
+        notify(`复制到剪贴板失败：${String((err as Error)?.message ?? err).slice(0, 100)}`)
+        return
+      }
+      notify(`已复制 ${names.length} 个标签：${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''}`)
+    },
+    [allById, notify, tagLookup],
+  )
+
+  /**
+   * 粘贴全部标签到这张图：追加并集（原有标签保留），剪贴板里一行一个标签名；
+   * 已有标签直接用 id，库里没有的自动新建（与打标签同一套 setTags 写回/刷新逻辑）。
+   */
+  const pasteAllTags = useCallback(
+    async (entryId: string) => {
+      if (busy) return
+      const e = allById.get(entryId)
+      if (!e) {
+        notify('找不到这张图')
+        return
+      }
+      let raw = ''
+      try {
+        if (!navigator.clipboard?.readText) throw new Error('当前环境没有剪贴板读取接口')
+        raw = await navigator.clipboard.readText()
+      } catch (err) {
+        notify(`读不到剪贴板：${String((err as Error)?.message ?? err).slice(0, 100)}`)
+        return
+      }
+      const names = parseTagClipboard(raw)
+      if (names.length === 0) {
+        notify('剪贴板里没有标签文本（「复制图片全部标签」复制出来是一行一个标签名）')
+        return
+      }
+      const onIds: string[] = []
+      const newNames: string[] = []
+      for (const n of names) {
+        const id = tagLookup.idByName.get(n)
+        if (id) onIds.push(id)
+        else newNames.push(n)
+      }
+      setBusy(true)
+      setTransfer('正在粘贴标签…')
+      try {
+        const r = await setTags([entryId], { onTagIds: onIds, offTagIds: [], names: newNames }, null)
+        if (r.problems.length > 0) console.warn('[粘贴标签] 明细：', r.problems)
+        if (r.finalTagIds.size > 0) {
+          setFullData((prev) =>
+            prev.map((x) => {
+              const next = r.finalTagIds.get(x.id)
+              return next ? { ...x, tagIds: next } : x
+            }),
+          )
+          setViewerDetail((prev) =>
+            prev && r.finalTagIds.has(prev.id) ? { ...prev, tagIds: r.finalTagIds.get(prev.id) ?? [] } : prev,
+          )
+        }
+        void refreshTagData()
+        const finalTags = r.finalTagIds.get(entryId) ?? []
+        const pTail = r.problems.length > 0 ? `；${r.problems.length} 个标签没建成，已跳过（详情见控制台）` : ''
+        if (r.changed === 0 && r.failed === 0) {
+          notify(`这些标签本来就在这张图上（${finalTags.length || e.tagIds.length} 个），没有变化${pTail}`)
+        } else {
+          const failTail = r.failed > 0 ? `，${r.failed} 张没写成` : ''
+          notify(`已粘贴标签：这张图现在共 ${finalTags.length} 个标签${failTail}${pTail}`)
+        }
+      } catch (err) {
+        notify(`粘贴标签失败：${String((err as Error)?.message ?? err).slice(0, 120)}`)
+      } finally {
+        setBusy(false)
+        setTransfer('')
+      }
+    },
+    [allById, busy, notify, refreshTagData, setFullData, setViewerDetail, tagLookup],
   )
 
   const pickEntries = useMemo(() => {
@@ -1309,10 +1446,29 @@ export default function App() {
     [tree, includeSub],
   )
 
-  /** v0.7.49：范围面板「只看有命中」开关（记住） */
+  /** v0.7.49：范围面板「仅命中」（原「只看有命中」，v0.7.52 改名）开关（记住） */
   const changeScopeOnlyHit = useCallback((on: boolean) => {
     setScopeOnlyHit(on)
-    notify(on ? '只看有命中的文件夹：开（隐藏当前没有命中的文件夹）' : '只看有命中的文件夹：关（显示全部文件夹）')
+    notify(on ? '仅命中：开（隐藏当前筛选下 0 命中的文件夹）' : '仅命中：关（显示全部文件夹）')
+  }, [notify])
+
+  /** v0.7.52：「单选」开关（记住） */
+  const changeScopeSingle = useCallback((on: boolean) => {
+    setScopeSingle(on)
+    notify(on ? '单选：开（点文件夹只选它一个，再点一次取消回全库）' : '单选：关（可勾选多个文件夹）')
+  }, [notify])
+
+  /** v0.7.52：历史区展开行数（2–30；数字框清空/越界时兜回区间） */
+  const changeHistoryRows = useCallback((raw: number) => {
+    const n = Number.isFinite(raw) ? Math.round(raw) : 10
+    const next = Math.max(HISTORY_ROWS_MIN, Math.min(HISTORY_ROWS_MAX, n))
+    setHistoryRows(next)
+  }, [])
+
+  /** v0.7.52：常驻面板固定到左侧 / 右侧 */
+  const changeScopePinSide = useCallback((side: 'left' | 'right') => {
+    setScopePinSide(side)
+    notify(side === 'right' ? '范围面板常驻位置：右侧' : '范围面板常驻位置：左侧')
   }, [notify])
 
   /** v0.7.49：置顶/取消置顶文件夹（最多 50 个；顺序 = 加入顺序，新加的排最后） */
@@ -1429,8 +1585,8 @@ export default function App() {
   // 设置落盘：所有字段一起写；只在 ready 之后写，避免启动阶段拿默认值覆盖已存的设置
   useEffect(() => {
     if (phase !== 'ready') return
-    void saveSettings({ clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, scopePinnedFolders: pinnedFolders, scopeExpandedFolders: expandedFolders }).catch(() => {})
-  }, [clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, pinnedFolders, expandedFolders, phase])
+    void saveSettings({ clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, scopePinnedFolders: pinnedFolders, scopeExpandedFolders: expandedFolders, scopeSingle, historyRows, scopePinSide }).catch(() => {})
+  }, [clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, pinnedFolders, expandedFolders, scopeSingle, historyRows, scopePinSide, phase])
 
   useEffect(() => {
     if (phase !== 'ready') return
@@ -1548,6 +1704,7 @@ export default function App() {
   const confirmPicker = useCallback((ids: string[]) => {
     setPickerOpen(null)
     setSelection(ids)
+    setCompareActive(null)
     setCompareOpen(ids)
   }, [])
 
@@ -1557,6 +1714,7 @@ export default function App() {
       openPicker(selection)
       return
     }
+    setCompareActive(null)
     setCompareOpen(selection.slice(0, 4))
   }, [selection, openPicker])
 
@@ -1579,6 +1737,116 @@ export default function App() {
     lastCompareRef.current = key
     markFoldersFromEntryIds(compareEntries.map((e) => e.id))
   }, [compareOverlayOpen, compareEntries, markFoldersFromEntryIds])
+
+  /* ── v0.7.51：对比里点一格 → 滚轮/缩略图栏只切这一格的图（优先挑选单，其次所在文件夹） ── */
+
+  /** 对比层换图后/关闭时校正「当前格」下标（关闭清空；换图不重置） */
+  useEffect(() => {
+    if (!compareOpen) {
+      setCompareActive((prev) => (prev === null ? prev : null))
+      return
+    }
+    setCompareActive((prev) => (prev !== null && prev >= compareOpen.length ? null : prev))
+  }, [compareOpen])
+
+  const compareNav = useMemo(() => {
+    const empty = {
+      slot: null as number | null,
+      activeId: null as string | null,
+      sourceLabel: '',
+      candidates: [] as MediaEntry[],
+      usedIds: [] as string[],
+      index: -1,
+      kind: null as 'pick' | 'folder' | null,
+      source: null as ReturnType<typeof resolveCompareSource>,
+    }
+    if (!compareOpen || compareOpen.length < 2) return empty
+    if (compareActive == null) return empty
+    const curId = compareOpen[compareActive]
+    const cur = curId ? allById.get(curId) : undefined
+    if (!cur) return empty
+    let folderIds: string[] | null = null
+    let folderName: string | undefined
+    if (cur.parentId) {
+      const pid = cur.parentId
+      const ids: string[] = []
+      for (const e of fullData) {
+        if (e.parentId !== pid) continue
+        if (isVideo(e) || isAudio(e)) continue
+        if (trashedIds.includes(e.id)) continue
+        ids.push(e.id)
+      }
+      if (!ids.includes(cur.id)) ids.unshift(cur.id)
+      folderIds = ids
+      folderName = folders.find((f) => f.id === pid)?.name
+    }
+    const isValid = (id: string) => {
+      if (trashedIds.includes(id)) return false
+      const e = allById.get(id)
+      return Boolean(e && !isVideo(e) && !isAudio(e))
+    }
+    const source = resolveCompareSource({ currentId: cur.id, pickLists, activePickId, isValidId: isValid, folderIds, folderName })
+    const candidates = source
+      ? source.ids.map((id) => allById.get(id)).filter((e): e is MediaEntry => Boolean(e))
+      : []
+    const usedIds = compareOpen.filter((_, i) => i !== compareActive)
+    return {
+      slot: compareActive,
+      activeId: cur.id,
+      sourceLabel: source?.label ?? '',
+      candidates,
+      usedIds,
+      index: source?.index ?? -1,
+      kind: source?.kind ?? null,
+      source,
+    }
+  }, [compareOpen, compareActive, allById, fullData, folders, pickLists, activePickId, trashedIds])
+
+  /** 把当前格换成指定图（不重复换到其它格已在显示的图；同一张不重复设 state） */
+  const switchCompareTo = useCallback(
+    (toId: string) => {
+      if (compareActive == null) return
+      setCompareOpen((prev) => {
+        if (!prev) return prev
+        if (prev[compareActive] === toId) return prev
+        if (prev.some((id, i) => i !== compareActive && id === toId)) return prev
+        return prev.map((id, i) => (i === compareActive ? toId : id))
+      })
+    },
+    [compareActive],
+  )
+
+  /** 滚轮走一步（dir=+1 下一张 / -1 上一张；跳过其它格已显示的图，首尾循环） */
+  const stepCompareSlot = useCallback(
+    (dir: 1 | -1) => {
+      if (!compareOpen || compareActive == null) return
+      const curId = compareOpen[compareActive]
+      if (!curId) return
+      const blocked = compareOpen.filter((_, i) => i !== compareActive)
+      const next = stepCompareId(compareNav.source, curId, dir, blocked)
+      if (next) switchCompareTo(next)
+    },
+    [compareOpen, compareActive, compareNav, switchCompareTo],
+  )
+
+  /** 对比层里 Ctrl+Shift+C / Ctrl+Shift+V：作用于当前格那张图 */
+  const copyCompareActiveTags = useCallback(() => {
+    const id = compareOpen && compareActive != null ? (compareOpen[compareActive] ?? null) : null
+    if (!id) {
+      notify('先点一下要复制标签的那一格，再按 Ctrl+Shift+C')
+      return
+    }
+    void copyAllTags(id)
+  }, [compareActive, compareOpen, copyAllTags, notify])
+
+  const pasteCompareActiveTags = useCallback(() => {
+    const id = compareOpen && compareActive != null ? (compareOpen[compareActive] ?? null) : null
+    if (!id) {
+      notify('先点一下要粘贴标签的那一格，再按 Ctrl+Shift+V')
+      return
+    }
+    void pasteAllTags(id)
+  }, [compareActive, compareOpen, pasteAllTags, notify])
 
   // 调试钩子：e2e 里要读「当前选中到底有哪些」（不影响功能）
   if (typeof window !== 'undefined') {
@@ -2157,7 +2425,16 @@ export default function App() {
             notify('至少选 2 张才能对比（Ctrl+单击 加选）')
             return
           }
+          setCompareActive(null)
           setCompareOpen(targets.slice(0, 4))
+          return
+        }
+        if (pick === 'copyTags') {
+          await copyAllTags(entryId)
+          return
+        }
+        if (pick === 'pasteTags') {
+          await pasteAllTags(entryId)
           return
         }
         if (pick.startsWith('pick.list:')) {
@@ -2226,7 +2503,7 @@ export default function App() {
         setTransfer('')
       }
     },
-    [addPicks, removePicks, togglePickInList, notify, runTransfer, selectAllInView, invertSelection, openTagDialog, trashAndAdvance, refreshView, toggleFocus,
+    [addPicks, removePicks, togglePickInList, notify, runTransfer, selectAllInView, invertSelection, openTagDialog, trashAndAdvance, refreshView, toggleFocus, copyAllTags, pasteAllTags,
       // v0.7.24：菜单里「仅筛选 / 专注」的提示语要按 parentId 查真夹名（原来错拿文件名）
       folders],
   )
@@ -2682,6 +2959,23 @@ export default function App() {
          已经确认过一次）。所以每一个都得在这一层自己接 —— 这就是「菜单上写着 Enter 但按了没反应」的原因。
          ★ 带修饰键的几条必须放在下面「修饰键一律不抢」之前，否则永远走不到。 */
 
+      /* v0.7.51：Ctrl+Shift+C = 复制图片全部标签；Ctrl+Shift+V = 粘贴全部标签（与右键菜单同源）。
+         作用对象：看图页 = 当前这张；网格/其它视图 = 恰好选中 1 张时（多选不猜「要哪张」，提示用右键指定）。
+         焦点在输入框时上面已早退（正常复制/粘贴文字）；对比层由 CompareView 自己处理。 */
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (key === 'c' || key === 'v')) {
+        const only = viewerIdx !== null ? (activeList[viewerIdx]?.id ?? null) : selection.length === 1 ? selection[0] : null
+        if (!only) {
+          // 多选/没选时不猜「要哪张」：拦掉浏览器默认的复制粘贴，免得误改剪贴板
+          e.preventDefault()
+          notify('先选中 1 张图（或用右键菜单指定哪一张），再按 Ctrl+Shift+C / Ctrl+Shift+V')
+          return
+        }
+        e.preventDefault()
+        if (key === 'c') void copyAllTags(only)
+        else void pasteAllTags(only)
+        return
+      }
+
       // Ctrl+Alt+A = 反选。★ 必须排在 Ctrl+A 前面 —— 否则那一支先 return，这个组合永远进不来
       if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && key === 'a') {
         e.preventDefault()
@@ -2942,6 +3236,8 @@ export default function App() {
     refreshView,
     openViewer,
     allById,
+    copyAllTags,
+    pasteAllTags,
     // v0.7.23：B = 加入看板（文件夹视图要用 folderBuckets/folderSel）
     openBoardPanel,
     folderBuckets,
@@ -3074,7 +3370,7 @@ export default function App() {
 
   return (
     <div
-      className={`app${scopePinned ? ' has-scope-pin' : ''}`}
+      className={`app${scopePinned ? ' has-scope-pin' : ''}${scopePinned && scopePinSide === 'right' ? ' has-scope-pin-right' : ''}`}
       style={{ '--scope-pin-w': `${scopePinWidth}px` } as CSSProperties}
     >
       {/* ═══ 第 1 行：标题 · 总 · 范围按钮（自带数量） · 命中 · 数据 · 三窗口图标 ═══ */}
@@ -3108,6 +3404,7 @@ export default function App() {
           onClearRecent={clearRecent}
           pinned={scopePinned}
           pinWidth={scopePinWidth}
+          pinSide={scopePinSide}
           onPinWidth={setScopePinWidth}
           folderSort={folderSort}
           onChangeFolderSort={setFolderSort}
@@ -3118,6 +3415,9 @@ export default function App() {
           onTogglePinnedFolder={togglePinnedFolder}
           expandedFolders={expandedFolders}
           onSaveExpandedFolders={saveExpandedFolders}
+          scopeSingle={scopeSingle}
+          onChangeScopeSingle={changeScopeSingle}
+          historyRows={historyRows}
         />
 
         <div className="metrics">
@@ -3546,6 +3846,10 @@ export default function App() {
           }}
           scopePin={scopePin}
           scopePinViews={scopePinViews}
+          scopePinSide={scopePinSide}
+          onChangeScopePinSide={changeScopePinSide}
+          historyRows={historyRows}
+          onChangeHistoryRows={changeHistoryRows}
           onToggleScopePin={(on) => {
             setScopePin(on)
             notify(
@@ -3667,6 +3971,12 @@ export default function App() {
           onCollapse={() => void win.collapse()}
           onCloseWindow={win.closeWindow}
           onClose={() => setCompareOpen(null)}
+          nav={compareNav}
+          onActivateSlot={(i) => setCompareActive(i)}
+          onStep={stepCompareSlot}
+          onPickCandidate={switchCompareTo}
+          onCopyActiveTags={copyCompareActiveTags}
+          onPasteActiveTags={pasteCompareActiveTags}
         />
       )}
 

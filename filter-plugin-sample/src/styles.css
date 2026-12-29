@@ -3804,3 +3804,367 @@ button {
 .folder-row-wrap.is-root-fixed.on .folder-row {
   background: #e9e7fd;
 }
+
+/* ═══════ v0.7.51：对比层「点击激活格 + 滚轮切换 + 底部缩略图栏」 ═══════ */
+.compare-cell {
+  cursor: pointer;
+}
+.compare-cell.is-active {
+  outline: 2px solid #8ab4f8;
+  outline-offset: -2px;
+}
+.compare-active-tag {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: rgba(138, 180, 248, 0.22);
+  color: #8ab4f8;
+  font-size: 11px;
+  line-height: 18px;
+  pointer-events: none;
+}
+.compare-film {
+  flex: 0 0 auto;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.35);
+  padding: 6px 10px 8px;
+  min-height: 46px;
+}
+.compare-film-idle {
+  color: #9aa0a6;
+  font-size: 11.5px;
+  line-height: 1.5;
+  padding: 8px 2px;
+}
+.compare-film-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 11.5px;
+}
+.compare-film-source {
+  color: #e8eaed;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compare-film-pos {
+  color: #8ab4f8;
+  white-space: nowrap;
+}
+.compare-film-tip {
+  margin-left: auto;
+  color: #9aa0a6;
+  white-space: nowrap;
+}
+.compare-film-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+}
+.compare-film-item {
+  position: relative;
+  flex: 0 0 auto;
+  width: 64px;
+  height: 48px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background: #111;
+  overflow: hidden;
+  cursor: pointer;
+}
+.compare-film-item img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.compare-film-item:hover:not(:disabled) {
+  border-color: rgba(138, 180, 248, 0.6);
+}
+.compare-film-item.on {
+  border-color: #8ab4f8;
+}
+.compare-film-item.is-used,
+.compare-film-item:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.compare-film-ph {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: #5f6368;
+  font-size: 12px;
+}
+.compare-film-cur {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  font-size: 9px;
+  line-height: 13px;
+  text-align: center;
+  color: #8ab4f8;
+  background: rgba(0, 0, 0, 0.62);
+}
+
+/* ═══════ v0.7.52：范围面板 — 搜索清除 / 浅蓝历史框 / 4合1按钮 / 单选 / 常驻右侧 / 底栏对齐 ═══════ */
+/* 搜索框：包一层放清除图标；有内容才显示 × */
+.scope-search-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  position: relative;
+}
+.scope-search-wrap .scope-search {
+  flex: 1 1 auto;
+  width: 100%;
+  padding-right: 24px;
+}
+.scope-search-clear {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #80868b;
+  font-size: 15px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.scope-search-clear:hover {
+  background: #f1f3f4;
+  color: #3c4043;
+}
+
+/* v0.7.52：新分段按钮（历史|清空、4 合 1、设置里左/右）—— 与「替换|追加」同一套外观（不复用 .scope-mode 类名，免得旧选择器认错元素） */
+.scope-bulk-mode,
+.scope-hist-mode,
+.scope-side-mode {
+  display: inline-flex;
+  border: 1px solid #dadce0;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #fff;
+}
+.scope-bulk-mode button,
+.scope-hist-mode button,
+.scope-side-mode button {
+  border: none;
+  background: #fff;
+  color: #5f6368;
+  font-size: 11.5px;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+.scope-bulk-mode button + button,
+.scope-hist-mode button + button,
+.scope-side-mode button + button {
+  border-left: 1px solid #dadce0;
+}
+.scope-bulk-mode button:hover,
+.scope-hist-mode button:hover,
+.scope-side-mode button:hover {
+  background: #f1f3f4;
+}
+.scope-bulk-mode button.on,
+.scope-bulk-mode button.on:hover,
+.scope-hist-mode button.on,
+.scope-hist-mode button.on:hover,
+.scope-side-mode button.on,
+.scope-side-mode button.on:hover {
+  background: #1a73e8;
+  color: #fff;
+}
+.scope-bulk-mode button:disabled,
+.scope-hist-mode button:disabled,
+.scope-side-mode button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 历史区：与右侧「最近使用」框同款浅蓝圆角；左=历史胶囊（最多 2 行 / N 行），右=历史|清空 分段按钮 */
+.scope-recent.scope-history {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex-wrap: nowrap;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background: #eef3ff;
+  border: 1px solid #dbe4fb;
+}
+.scope-history-list {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 5px;
+  overflow: hidden;
+  max-height: calc(var(--hist-rows, 2) * 27px - 5px);
+}
+.scope-history .scope-recent-btn {
+  flex: 0 0 auto;
+  height: 22px;
+  line-height: 16px;
+  padding: 2px 8px;
+  background: #fff;
+}
+.scope-hist-mode {
+  flex: 0 0 auto;
+}
+.scope-hist-mode button {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+.scope-mode button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 第 4 行：全库 | 反选 | 仅已选 | 仅命中 合成一个分段控件；旁边是「单选」+ 已选数据 */
+.scope-bulk-mode {
+  flex: 0 0 auto;
+}
+.scope-bulk-mode .scope-quick-btn,
+.scope-bulk-mode .scope-only,
+.scope-bulk-mode .scope-hit-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: none;
+  border-radius: 0;
+  background: #fff;
+  color: #5f6368;
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.scope-bulk-mode .scope-quick-btn:hover,
+.scope-bulk-mode .scope-only:hover,
+.scope-bulk-mode .scope-hit-only:hover {
+  background: #f1f3f4;
+}
+.scope-bulk-mode .scope-quick-btn.on,
+.scope-bulk-mode .scope-quick-btn.on:hover,
+.scope-bulk-mode .scope-only.on,
+.scope-bulk-mode .scope-only.on:hover,
+.scope-bulk-mode .scope-hit-only.on,
+.scope-bulk-mode .scope-hit-only.on:hover {
+  background: #1a73e8;
+  color: #fff;
+  font-weight: 500;
+}
+.scope-bulk-mode .scope-hit-only {
+  gap: 3px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+}
+.scope-single {
+  flex: 0 0 auto;
+  gap: 3px;
+  padding: 0 2px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.scope-single input {
+  margin: 0;
+}
+
+/* 常驻面板固定在右侧（v0.7.52） */
+.app.has-scope-pin.has-scope-pin-right .work {
+  padding-left: 0;
+  padding-right: var(--scope-pin-w, 360px);
+}
+.app.has-scope-pin.has-scope-pin-right > .toolbar {
+  padding-left: 10px;
+  padding-right: calc(var(--scope-pin-w, 360px) + 10px);
+}
+.app.has-scope-pin.has-scope-pin-right .footer {
+  padding-left: 10px;
+  padding-right: calc(var(--scope-pin-w, 360px) + 10px);
+}
+.app.has-scope-pin.has-scope-pin-right .viewer {
+  left: 0;
+  right: var(--scope-pin-w, 360px);
+}
+.scope-panel.is-pinned.is-right {
+  left: auto;
+  right: 0;
+  border-right: none;
+  border-left: 1px solid #dadce0;
+  box-shadow: -2px 0 10px rgba(60, 64, 67, 0.08);
+}
+.scope-panel.is-pinned.is-right .scope-grip {
+  right: auto;
+  left: 0;
+}
+
+/* 常驻面板：底栏与右侧 .footer 同高（26px），文件夹列表底边与右侧图片区底边对齐 */
+.footer {
+  min-height: 26px;
+}
+.scope-panel.is-pinned {
+  padding-bottom: 0;
+}
+.scope-panel.is-pinned .scope-foot {
+  height: 26px;
+  min-height: 26px;
+  padding: 4px 4px;
+  border-top: 1px solid #e8eaed;
+  background: #fafbfc;
+  gap: 6px;
+  font-size: 11px;
+}
+.scope-panel.is-pinned .scope-foot .hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 16px;
+}
+.scope-panel.is-pinned .scope-foot .btn-ghost {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  height: 17px;
+  line-height: 16px;
+  font-size: 11px;
+}
+/* 设置面板：常驻位置 + 历史行数 */
+.set-pin-side {
+  gap: 8px;
+}
+.set-pin-side .scope-side-mode button {
+  padding: 2px 10px;
+}
+.set-hist-rows {
+  gap: 6px;
+  align-items: center;
+}
+.set-num {
+  width: 58px;
+  padding: 2px 6px;
+  text-align: center;
+}

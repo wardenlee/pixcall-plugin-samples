@@ -77,7 +77,18 @@ export interface Settings {
   scopePinnedFolders: string[]
   /** v0.7.49：范围面板手动展开过的文件夹 id（关面板/重启后仍记得展开）；最多 200 个 */
   scopeExpandedFolders: string[]
+  /** v0.7.52：范围面板「单选」开关（点文件夹只选它一个，再点取消）；默认关、记住 */
+  scopeSingle: boolean
+  /** v0.7.52：历史记录展开时显示几行（折叠固定 2 行）；2–30，默认 10 */
+  historyRows: number
+  /** v0.7.52：常驻面板固定在哪一侧（左 / 右）；默认左（老行为） */
+  scopePinSide: 'left' | 'right'
 }
+
+/** v0.7.52：历史区行数范围（折叠固定 2 行） */
+export const HISTORY_ROWS_MIN = 2
+export const HISTORY_ROWS_MAX = 30
+export const DEFAULT_HISTORY_ROWS = 10
 
 export const DEFAULT_VIEWER_INFO_WIDTH = 300
 /** v0.7.27：常驻宽度默认 360 —— 比下拉的 442 窄，因为它是长期占位；面板是单列布局，360 够用 */
@@ -96,6 +107,9 @@ export const DEFAULT_SETTINGS: Settings = {
   scopeOnlyHit: false,
   scopePinnedFolders: [],
   scopeExpandedFolders: [],
+  scopeSingle: false,
+  historyRows: DEFAULT_HISTORY_ROWS,
+  scopePinSide: 'left',
 }
 
 const SETTINGS_KEY = 'settings'
@@ -115,6 +129,9 @@ function fresh(): Settings {
     scopeOnlyHit: false,
     scopePinnedFolders: [],
     scopeExpandedFolders: [],
+    scopeSingle: false,
+    historyRows: DEFAULT_HISTORY_ROWS,
+    scopePinSide: 'left',
   }
 }
 
@@ -144,6 +161,13 @@ function stringList(v: unknown, max: number): string[] {
     if (out.length >= max) break
   }
   return out
+}
+
+/** v0.7.52：历史区展开行数兜底（2–30；非数字/越界夹回区间，缺省 10） */
+function clampHistoryRows(v: unknown): number {
+  const n = typeof v === 'number' ? v : Number(v)
+  if (!Number.isFinite(n)) return DEFAULT_HISTORY_ROWS
+  return Math.round(Math.max(HISTORY_ROWS_MIN, Math.min(HISTORY_ROWS_MAX, n)))
 }
 
 /** v0.7.27：只认明确写了 true 的项 —— 老版本存的对象里没有这个字段，必须按"关"处理 */
@@ -189,6 +213,10 @@ export async function loadSettings(): Promise<Settings> {
       scopeOnlyHit: o.scopeOnlyHit === true,
       scopePinnedFolders: stringList(o.scopePinnedFolders, 50),
       scopeExpandedFolders: stringList(o.scopeExpandedFolders, 200),
+      // v0.7.52：单选（默认关）/ 历史展开行数（2–30，默认 10）/ 常驻位置（默认左）
+      scopeSingle: o.scopeSingle === true,
+      historyRows: clampHistoryRows(o.historyRows),
+      scopePinSide: o.scopePinSide === 'right' ? 'right' : 'left',
     }
   } catch {
     return fresh()

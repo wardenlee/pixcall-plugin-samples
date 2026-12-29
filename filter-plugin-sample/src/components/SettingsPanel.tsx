@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { GroupBucket, GroupDiag } from '../lib/filterCore'
 import type { ProbeResult } from '../lib/caps'
-import type { ClickMode, ScopePinViews } from '../lib/settings'
+import { HISTORY_ROWS_MAX, HISTORY_ROWS_MIN, type ClickMode, type ScopePinViews } from '../lib/settings'
 import type { HygieneItem } from '../lib/tags'
 import { DEFAULT_PICK_NAME, MAX_PICK_LISTS, type PickListDef } from '../lib/pickLists'
 import {
@@ -138,8 +138,12 @@ export function SettingsPanel({
   scopePinViews,
   onToggleScopePin,
   onToggleScopePinView,
+  scopePinSide,
+  onChangeScopePinSide,
   includeSub,
   onChangeIncludeSub,
+  historyRows,
+  onChangeHistoryRows,
   tagSort,
   groups,
   onSetActivePreset,
@@ -175,9 +179,15 @@ export function SettingsPanel({
   scopePinViews: ScopePinViews
   onToggleScopePin: (on: boolean) => void
   onToggleScopePinView: (view: keyof ScopePinViews, on: boolean) => void
+  /* ── v0.7.52 常驻位置（左 / 右）＋ 历史展开行数 ── */
+  scopePinSide: 'left' | 'right'
+  onChangeScopePinSide: (side: 'left' | 'right') => void
   /* ── v0.7.47 含子文件夹（从范围面板挪进设置；默认开） ── */
   includeSub: boolean
   onChangeIncludeSub: (on: boolean) => void
+  /* ── v0.7.52 历史区展开行数（2–30，默认 10） ── */
+  historyRows: number
+  onChangeHistoryRows: (n: number) => void
   /* ── v0.7.7 标签排序 ── */
   tagSort: TagSortState
   groups: GroupBucket[]
@@ -301,8 +311,37 @@ export function SettingsPanel({
                 onChange={(e) => onToggleScopePin(e.target.checked)}
                 data-pin-master="1"
               />
-              固定到窗口左侧（常驻显示，不用点 ▾ 弹出）
+              固定到窗口一侧（常驻显示，不用点 ▾ 弹出）
             </label>
+            {/* v0.7.52：常驻位置左 / 右（默认左侧 = 老行为） */}
+            <div
+              className={`set-row set-pin-side${scopePin ? '' : ' is-off'}`}
+              data-pin-side={scopePinSide}
+            >
+              <span className="hint">固定在</span>
+              <div className="scope-side-mode" role="group" aria-label="常驻位置">
+                <button
+                  type="button"
+                  className={scopePinSide === 'left' ? 'on' : ''}
+                  aria-pressed={scopePinSide === 'left'}
+                  data-pin-side-btn="left"
+                  disabled={!scopePin}
+                  onClick={() => onChangeScopePinSide('left')}
+                >
+                  左侧
+                </button>
+                <button
+                  type="button"
+                  className={scopePinSide === 'right' ? 'on' : ''}
+                  aria-pressed={scopePinSide === 'right'}
+                  data-pin-side-btn="right"
+                  disabled={!scopePin}
+                  onClick={() => onChangeScopePinSide('right')}
+                >
+                  右侧
+                </button>
+              </div>
+            </div>
             <div
               className={`set-row set-pin-views${scopePin ? '' : ' is-off'}`}
               data-pin-views={PIN_VIEW_KEYS.filter((k) => scopePinViews[k]).join(',')}
@@ -321,11 +360,28 @@ export function SettingsPanel({
               ))}
             </div>
             <div className="set-tip">
-              常驻后<b>占掉左侧一条</b>（主区跟着变窄，不再盖住内容），右侧边缘可以<b>拖动改宽</b>，宽度自动记住。
+              常驻后<b>占掉所选那一侧的一条</b>（主区跟着变窄，不再盖住内容），靠主区那一侧边缘可以<b>拖动改宽</b>，宽度自动记住。
+              固定在<b>右侧</b>时面板贴窗口右边、主区和看图区改为让出右边；查看器里的文件信息面板会被挤在范围面板左边，互不遮挡。
               「看图（网格）」和「全屏看图」<b>分开管</b>：只勾网格 → 点开大图时面板收起、看图区回到满宽；
               只勾全屏 → 网格页仍是下拉，进大图才常驻；两个都勾就一路都在（全屏那层盖住顶栏，只有它能让你看图时改范围）。
               切到没勾的形态时，面板自动收起、顶栏那枚「范围」按钮回来。
               <b>在任何形态里改勾选，命中数 / 网格 / 文件夹张数都会立刻跟着变。</b>
+            </div>
+            {/* v0.7.52：历史区展开行数（折叠固定 2 行；这里控制展开后的行数） */}
+            <div className="set-row set-hist-rows" data-hist-rows-row="1">
+              <span className="hint">历史区展开行数</span>
+              <input
+                type="number"
+                className="input set-num"
+                min={HISTORY_ROWS_MIN}
+                max={HISTORY_ROWS_MAX}
+                step={1}
+                value={historyRows}
+                data-history-rows-input="1"
+                aria-label="历史区展开行数"
+                onChange={(e) => onChangeHistoryRows(Number(e.target.value))}
+              />
+              <span className="hint">行（折叠时固定 2 行；范围 {HISTORY_ROWS_MIN}–{HISTORY_ROWS_MAX}）</span>
             </div>
           </div>
 

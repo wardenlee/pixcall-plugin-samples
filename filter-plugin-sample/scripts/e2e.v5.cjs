@@ -251,7 +251,11 @@ function preloadScript(data) {
     // v0.7.40：宿主 tags.list 本来就会列出刚新建的标签（真机上是这样）—— mock 以前漏了，
     // 导致「应用新建标签后首页最近使用能反查到它」在脚本层假失败。
     'library.tags.list': () => ({ tags: DATA.tags.concat(window.__extraTags || [], window.__createdTags || []), hasMore: false, nextCursor: null }),
-    'clipboard.copyText': (p) => { window.__copiedText = String(p.text || ''); return null; },
+    'clipboard.copyText': (p) => {
+      window.__copiedText = String(p.text || '');
+      try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(window.__copiedText).catch(() => {}); } catch { /* ignore */ }
+      return null;
+    },
     'clipboard.copyImage': (p) => {
       window.__copiedImage = String(p.dataUrl || '').slice(0, 32);
       return null;
@@ -479,7 +483,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const srv = await startServer()
   const data = buildData()
   const browser = await chromium.launch()
-  const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 } })
+  const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 }, permissions: ['clipboard-read', 'clipboard-write'] })
   const page = await ctx.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
@@ -4021,7 +4025,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     })
     return { n: kids.length, spread: Math.max(...mids) - Math.min(...mids) }
   })
-  ok('四个元素确实在同一水平线上（不是折成两行）', Boolean(bulkLine) && bulkLine.n >= 4 && bulkLine.spread < 12, JSON.stringify(bulkLine))
+  ok('四个元素确实在同一水平线上（不是折成两行）', Boolean(bulkLine) && bulkLine.n >= 3 && bulkLine.spread < 12, JSON.stringify(bulkLine))
 
   const listH = await page.locator('.folder-list').evaluate((el) => Math.round(el.getBoundingClientRect().height))
   ok('文件夹列表的可视高度 > 380px（加高 30% 的空间全给它了）', listH > 380, String(listH))
@@ -7357,8 +7361,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     }
   })
   ok(
-    '54d 搜索行依次是 搜索框(变窄) → 全选全部（N）→ 替换/追加，且同一行',
-    Boolean(sr54) && sr54.order && sr54.sameLine && /全选全部（\d+）/.test(sr54.checkTxt),
+    '54d 搜索行依次是 搜索框(变窄) → 全部（N）→ 替换/追加，且同一行',
+    Boolean(sr54) && sr54.order && sr54.sameLine && /^全部（\d+）$/.test(sr54.checkTxt.trim()) && !/全选全部/.test(sr54.checkTxt),
     JSON.stringify(sr54),
   )
   await page.locator('.scope-search').fill('珠宝')
@@ -7370,49 +7374,55 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   )
   await page.locator('.scope-search').fill('')
   await wait(250)
+  /* v0.7.52：第 4 行改成「全库 | 反选 | 仅已选 | 仅命中」4 合 1 分段按钮 + 单选勾选框 + 已选数据 */
   const bulk54 = await page.evaluate(() => {
     const row = document.querySelector('.scope-bulk-row')
     if (!row) return null
+    const seg = [...row.querySelectorAll('.scope-bulk-mode button')].map((b) => (b.textContent || '').trim())
     const kids = [...row.children].map((k) => (k.textContent || '').trim())
     const mids = [...row.children].map((k) => {
       const r = k.getBoundingClientRect()
       return Math.round(r.top + r.height / 2)
     })
+    const segBoxes = [...row.querySelectorAll('.scope-bulk-mode button')].map((b) => b.getBoundingClientRect())
     const rowBox = row.getBoundingClientRect()
     const lastBox = row.children[row.children.length - 1].getBoundingClientRect()
     return {
+      seg,
       kids,
       spread: Math.max(...mids) - Math.min(...mids),
+      segSpread: Math.max(...segBoxes.map((r) => r.top)) - Math.min(...segBoxes.map((r) => r.top)),
+      segOrder: segBoxes.every((r, i) => i === 0 || r.left >= segBoxes[i - 1].right - 1),
       overflow: row.scrollWidth - row.clientWidth,
-      lefts: [...row.children].map((k) => Math.round(k.getBoundingClientRect().left)),
       lastRight: Math.round(lastBox.right),
       rowRight: Math.round(rowBox.right),
     }
   })
   ok(
-    '54f 第 4 行依次为 全库 → 反选 → 仅已选 → 只看有命中 → 已选数据，压在一行（不换行、不溢出）',
+    '54f 第 4 行 = 4 合 1 分段按钮（全库 | 反选 | 仅已选 | 仅命中）→ 单选 → 已选数据，压在一行（不换行、不溢出）',
     Boolean(bulk54) &&
-      bulk54.kids.length === 5 &&
-      bulk54.kids[0] === '全库' &&
-      bulk54.kids[1] === '反选' &&
-      bulk54.kids[2] === '仅已选' &&
-      bulk54.kids[3] === '只看有命中' &&
-      /^已选/.test(bulk54.kids[4]) &&
+      JSON.stringify(bulk54.seg) === JSON.stringify(['全库', '反选', '仅已选', '仅命中']) &&
+      bulk54.kids.length === 3 &&
+      /单选/.test(bulk54.kids[1]) &&
+      /^已选/.test(bulk54.kids[2]) &&
       bulk54.spread < 12 &&
+      bulk54.segSpread < 6 &&
+      bulk54.segOrder &&
       bulk54.overflow <= 1 &&
-      bulk54.lastRight <= bulk54.rowRight + 1 &&
-      bulk54.lefts.every((v, i) => i === 0 || v > bulk54.lefts[i - 1]),
+      bulk54.lastRight <= bulk54.rowRight + 1,
     JSON.stringify(bulk54),
   )
   ok(
-    '54g 第 4 行没有「全选」复选框（全选全部在搜索行；第 4 行唯一的复选框是 v0.7.49 的「只看有命中」）',
+    '54g 第 4 行唯一的复选框是「单选」；「仅命中」（原只看有命中）变成分段按钮 data-hit-only + aria-pressed',
     (await page.locator('.scope-bulk-row input[type="checkbox"]').count()) === 1 &&
-      (await page.locator('.scope-bulk-row input[type="checkbox"][data-hit-only="1"]').count()) === 1 &&
+      (await page.locator('.scope-bulk-row input[type="checkbox"][data-single="1"]').count()) === 1 &&
+      (await page.locator('.scope-bulk-row button[data-hit-only="1"]').count()) === 1 &&
+      (await page.locator('.scope-bulk-row button[data-hit-only="1"]').getAttribute('aria-pressed')) === 'false' &&
       (await page.locator('.scope-all-check input[type="checkbox"]').count()) === 1,
   )
   await page.locator('.scope-only').click()
   await wait(200)
-  ok('54h 「仅已选」= 原「只看已选」改名，点击仍切换（aria-pressed=true）', (await page.locator('.scope-only').getAttribute('aria-pressed')) === 'true')
+  ok('54h 「仅已选」= 分段按钮，点击仍切换（aria-pressed=true）', (await page.locator('.scope-only').getAttribute('aria-pressed')) === 'true')
   await page.locator('.scope-only').click()
   await wait(200)
   if (await page.locator('.toast').count()) {
@@ -7653,12 +7663,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   )
   eq('56c .folder-count 仍只写总数（旧读取/脚本不误读成 0/80 拼数字）', (await treeRow56('01-品牌珠宝空间').locator('.folder-count').innerText()).trim(), '420')
 
-  /* 只看有命中：默认关 → 勾上隐藏 0 命中的 F2、记住；重开面板仍生效 */
-  ok('56e 「只看有命中」默认未勾', !(await page.locator('.scope-bulk-row [data-hit-only="1"]').isChecked()))
-  await page.locator('.scope-bulk-row [data-hit-only="1"]').check()
+  /* 仅命中（原只看有命中，v0.7.52 改成分段按钮）：默认关 → 点开隐藏 0 命中的 F2、记住；重开面板仍生效 */
+  const hitBtn56 = () => page.locator('.scope-bulk-row button[data-hit-only="1"]')
+  ok('56e 「仅命中」默认未开（aria-pressed=false）', (await hitBtn56().getAttribute('aria-pressed')) === 'false')
+  await hitBtn56().click()
   await wait(400)
   ok(
-    '56f 勾「只看有命中」→ 隐藏 0 命中的 F2；F1 / F1A 仍在',
+    '56f 点「仅命中」→ 隐藏 0 命中的 F2；F1 / F1A 仍在',
     (await treeRowCount56('02-同业珠宝空间')) === 0 &&
       (await treeRowCount56('01-品牌珠宝空间')) === 1 &&
       (await treeRowCount56('01a-细分空间')) === 1,
@@ -7674,12 +7685,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     await wait(250)
   }
   ok(
-    '56h 关面板再打开：「只看有命中」仍勾着且 F2 仍隐藏',
-    (await page.locator('.scope-bulk-row [data-hit-only="1"]').isChecked()) && (await treeRowCount56('02-同业珠宝空间')) === 0,
+    '56h 关面板再打开：「仅命中」仍亮着且 F2 仍隐藏',
+    (await hitBtn56().getAttribute('aria-pressed')) === 'true' && (await treeRowCount56('02-同业珠宝空间')) === 0,
   )
-  await page.locator('.scope-bulk-row [data-hit-only="1"]').uncheck()
+  await hitBtn56().click()
   await wait(350)
-  ok('56i 取消「只看有命中」→ F2 回来', (await treeRowCount56('02-同业珠宝空间')) === 1)
+  ok('56i 取消「仅命中」→ F2 回来', (await treeRowCount56('02-同业珠宝空间')) === 1)
 
   /* 收藏置顶：点星标 → 最上方单独一块；原位置保留；再点取消 */
   await treeRow56('02-同业珠宝空间').locator('.folder-pin').click()
@@ -7876,6 +7887,827 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   )
   await page.evaluate(() => localStorage.removeItem('__f44_folders'))
   if ((await page.locator('.scope-panel').count()) > 0) await closePanel()
+  await wait(200)
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 58. v0.7.51：复制图片全部标签 / 粘贴全部标签（右键菜单 + Ctrl+Shift+C/V）
+   *     全部按推荐：只作用一张；粘贴=追加并集、库里没有的自动新建；一行一个标签名。
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 58. 复制/粘贴图片全部标签（v0.7.51） ==')
+  /* 前面用例可能删过图/改过标签（缓存里就少几张）——这里清空全部插件存储 + 重扫一份干净夹具，
+     后面断言 entry0/2/3/4 才能写死。 */
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith('__pc_store__:')) localStorage.removeItem(k)
+    }
+    localStorage.removeItem('__f44_folders')
+  })
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.getByRole('button', { name: '扫描', exact: true }).click()
+  await page.waitForFunction(() => /扫描完成|缓存已保存|缓存保存失败/.test(document.body.innerText), null, { timeout: 20000 })
+  await wait(800)
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(650)
+  await page.keyboard.press('Escape')
+  await wait(150)
+
+  const idOf58 = (i) => '65' + String(1000000000000000 + i)
+  const cell58 = (i) => page.locator(`.grid-cell[data-entry-id="${idOf58(i)}"]`).first()
+  const clipRaw58 = () => page.evaluate(() => navigator.clipboard.readText().catch(() => ''))
+  const clip58 = async () => String(await clipRaw58()).replace(/\r\n/g, '\n').trim()
+  const seedClip58 = (t) => page.evaluate((x) => navigator.clipboard.writeText(x), t)
+  ok('58 准备：看图上能看到 entry0/2/3/4 这些图片格', (await cell58(0).count()) === 1 && (await cell58(2).count()) === 1 && (await cell58(3).count()) === 1 && (await cell58(4).count()) === 1)
+
+  /* 58a 快捷键复制：选中 1 张 → Ctrl+Shift+C */
+  await cell58(0).click()
+  await wait(200)
+  await page.keyboard.press('Control+Shift+C')
+  await wait(400)
+  ok(
+    '58a 选中 1 张按 Ctrl+Shift+C → 剪贴板 = 这张图全部标签（一行一个、按分组顺序）',
+    (await clip58()) === ['珠宝', '店铺-商场店', '不锈钢、铁、铝【硬】'].join('\n'),
+    JSON.stringify(await clip58()),
+  )
+  ok('58a 提示写明复制了几个标签', /已复制 3 个标签/.test(await page.locator('.toast').innerText()), await page.locator('.toast').innerText())
+
+  /* 58b 图片右键菜单：两项都在、快捷键写法正确 */
+  await page.evaluate(() => { window.__menuPick = null })
+  await cell58(0).click({ button: 'right' })
+  await wait(450)
+  const m58 = await page.evaluate(() => ({ top: window.__menuTop || [], accel: window.__menuAccel || {} }))
+  ok(
+    '58b 图片右键菜单含「复制图片全部标签 / 粘贴全部标签」，快捷键 Ctrl+Shift+C / Ctrl+Shift+V',
+    m58.top.includes('复制图片全部标签') &&
+      m58.top.includes('粘贴全部标签') &&
+      m58.accel['复制图片全部标签'] === 'Ctrl+Shift+C' &&
+      m58.accel['粘贴全部标签'] === 'Ctrl+Shift+V',
+    JSON.stringify(m58.top.filter((x) => /标签/.test(x))) + ' ' + JSON.stringify(m58.accel),
+  )
+
+  /* 58c 右键「复制图片全部标签」：复制的是右键那一张（entry2 = 珠宝 / 店铺-街边店） */
+  await page.evaluate(() => { window.__menuPick = 'copyTags' })
+  await cell58(2).click({ button: 'right' })
+  await wait(650)
+  ok(
+    '58c 右键「复制图片全部标签」复制的是右键那张（entry2：珠宝 / 店铺-街边店）',
+    (await clip58()) === ['珠宝', '店铺-街边店'].join('\n'),
+    JSON.stringify(await clip58()),
+  )
+
+  /* 58d 右键「粘贴全部标签」：追加并集（原标签保留）＋ 已有的用 id、没有的自动新建 */
+  await seedClip58('木饰面\n玻璃【硬】\n自测粘贴标签\n珠宝')
+  await page.evaluate(() => {
+    window.__menuPick = 'pasteTags'
+    window.__updated = []
+    window.__tagsCreated = []
+  })
+  await cell58(3).click({ button: 'right' })
+  await wait(1100)
+  const tags58d = await page.evaluate((id) => window.__tagsOf(id), idOf58(3))
+  ok(
+    '58d 右键「粘贴全部标签」→ 追加并集：原标签保留、新增 t7/t6 与一条新建的「自测粘贴标签」（共 5 个）',
+    tags58d.length === 5 &&
+      ['t1', 't3', 't6', 't7'].every((t) => tags58d.includes(t)) &&
+      tags58d.some((t) => /自测粘贴标签/.test(String(t))),
+    JSON.stringify(tags58d),
+  )
+  const created58 = await page.evaluate(() => (window.__tagsCreated || []).map((x) => x.name))
+  const upd58 = await page.evaluate(() => (window.__updated || []).map((x) => ({ id: x.id, addTags: x.addTags, n: Array.isArray(x.tags) ? x.tags.length : 0 })))
+  ok(
+    '58e 新建了缺的标签（自测粘贴标签）并整表写回宿主（不用 addTags，靠读旧值合并）',
+    created58.includes('自测粘贴标签') && upd58.length === 1 && upd58[0].id === idOf58(3) && upd58[0].addTags !== true && upd58[0].n === 5,
+    JSON.stringify({ created58, upd58 }),
+  )
+  ok(
+    '58e 提示写了已粘贴与最终标签数',
+    /已粘贴标签/.test(await page.locator('.toast').innerText()) && /共 5 个标签/.test(await page.locator('.toast').innerText()),
+    await page.locator('.toast').innerText(),
+  )
+
+  /* 58f 再次粘贴同一批 → 没有变化（幂等） */
+  await page.evaluate(() => { window.__menuPick = 'pasteTags' })
+  await cell58(3).click({ button: 'right' })
+  await wait(700)
+  ok('58f 再粘贴同一批 → 提示本来就在、没有变化（不重复写）', /本来就在这张图上/.test(await page.locator('.toast').innerText()), await page.locator('.toast').innerText())
+
+  /* 58g 多选 2 张时快捷键不猜「哪张」：只提示，剪贴板不动 */
+  await page.evaluate(() => { window.__menuPick = null })
+  await cell58(5).click()
+  await wait(120)
+  await cell58(6).click({ modifiers: ['Control'] })
+  await wait(200)
+  await seedClip58('KEEP_ME')
+  await page.keyboard.press('Control+Shift+C')
+  await wait(350)
+  ok(
+    '58g 多选 2 张时 Ctrl+Shift+C 不猜哪张：提示先选 1 张 / 用右键，剪贴板不变',
+    /先选中 1 张/.test(await page.locator('.toast').innerText()) && String(await clipRaw58()).trim() === 'KEEP_ME',
+    await page.locator('.toast').innerText(),
+  )
+  await page.keyboard.press('Escape')
+  await wait(200)
+
+  /* 58h 单图查看器：右键菜单也有这两项；Ctrl+Shift+C/V 作用当前图 */
+  await cell58(4).dblclick()
+  await page.waitForSelector('.viewer')
+  await wait(450)
+  await page.evaluate(() => { window.__menuPick = null; window.__menuTop = []; window.__menuAccel = {} })
+  await page.locator('.viewer-body').click({ button: 'right' })
+  await wait(450)
+  const vm58 = await page.evaluate(() => ({ top: window.__menuTop || [], accel: window.__menuAccel || {} }))
+  ok(
+    '58h 单图查看器右键菜单也有「复制图片全部标签 / 粘贴全部标签」及 Ctrl+Shift+C / Ctrl+Shift+V',
+    vm58.top.includes('复制图片全部标签') && vm58.top.includes('粘贴全部标签') && vm58.accel['复制图片全部标签'] === 'Ctrl+Shift+C' && vm58.accel['粘贴全部标签'] === 'Ctrl+Shift+V',
+    JSON.stringify(vm58.top.filter((x) => /标签/.test(x))) + ' ' + JSON.stringify(vm58.accel),
+  )
+  await page.keyboard.press('Control+Shift+C')
+  await wait(400)
+  ok('58h 查看器里 Ctrl+Shift+C 复制当前图（entry4：非珠宝 / 店铺-街边店）', (await clip58()) === ['非珠宝', '店铺-街边店'].join('\n'), JSON.stringify(await clip58()))
+  await seedClip58('木饰面')
+  await page.keyboard.press('Control+Shift+V')
+  await wait(1000)
+  const tags58h = await page.evaluate((id) => window.__tagsOf(id), idOf58(4))
+  ok('58h 查看器里 Ctrl+Shift+V 把「木饰面」追加到当前图（原标签保留）', tags58h.includes('t7') && tags58h.includes('t2') && tags58h.includes('t4'), JSON.stringify(tags58h))
+  await page.keyboard.press('Backquote')
+  await wait(400)
+  eq('58 收尾：` 回网格', await page.locator('.viewer').count(), 0)
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 59. v0.7.51：对比层 点击激活格 + 滚轮切换（挑选单优先→文件夹）+ 底部缩略图栏
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 59. 对比层滚轮切换 + 底部缩略图栏（v0.7.51） ==')
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith('__pc_store__:') && !k.startsWith('__pc_store__:scan4.')) localStorage.removeItem(k)
+    }
+    localStorage.removeItem('__f44_folders')
+  })
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(650)
+  await page.keyboard.press('Escape')
+  await wait(150)
+
+  const idOf59 = (i) => '65' + String(1000000000000000 + i)
+  const cell59 = (i) => page.locator(`.grid-cell[data-entry-id="${idOf59(i)}"]`).first()
+  ok(
+    '59 准备：看图上 entry5..10 / 20..21 都在',
+    (await cell59(5).count()) === 1 && (await cell59(10).count()) === 1 && (await cell59(20).count()) === 1 && (await cell59(21).count()) === 1,
+  )
+
+  /* 把 entry5..10 加进当前挑选单（默认「挑选单」） */
+  await cell59(5).click()
+  await wait(120)
+  for (const i of [6, 7, 8, 9, 10]) {
+    await cell59(i).click({ modifiers: ['Control'] })
+    await wait(100)
+  }
+  await page.keyboard.press('q')
+  await wait(500)
+  const pl59 = JSON.parse(await page.evaluate(() => window.__readKey('picklists')))
+  ok(
+    '59 准备：entry5..10 已加入当前挑选单（6 张，顺序=加入顺序）',
+    Boolean(pl59 && pl59.lists && pl59.lists[0] && JSON.stringify(pl59.lists[0].ids) === JSON.stringify([5, 6, 7, 8, 9, 10].map(idOf59))),
+    JSON.stringify(pl59 && pl59.lists && pl59.lists[0] && pl59.lists[0].ids),
+  )
+  await page.keyboard.press('Escape')
+  await wait(200)
+
+  /* 选 entry5 + entry7 → M 进对比（2 格） */
+  await cell59(5).click()
+  await wait(150)
+  await cell59(7).click({ modifiers: ['Control'] })
+  await wait(200)
+  await page.keyboard.press('m')
+  await page.waitForSelector('.compare')
+  await wait(450)
+  const cmpNames59 = () => page.evaluate(() => [...document.querySelectorAll('.compare-cell .compare-name')].map((el) => (el.textContent || '').trim()))
+  const filmState59 = () =>
+    page.evaluate(() => {
+      const film = document.querySelector('.compare-film')
+      if (!film) return null
+      const items = [...film.querySelectorAll('.compare-film-item')].map((b) => ({
+        id: b.getAttribute('data-id'),
+        on: b.classList.contains('on'),
+        used: b.classList.contains('is-used'),
+        disabled: b.disabled === true,
+        cur: Boolean(b.querySelector('.compare-film-cur')),
+      }))
+      return {
+        idle: film.classList.contains('is-idle'),
+        idleText: film.querySelector('.compare-film-idle')?.textContent || '',
+        source: film.querySelector('.compare-film-source')?.textContent || '',
+        pos: film.querySelector('.compare-film-pos')?.textContent?.replace(/\s+/g, ' ').trim() || '',
+        tip: film.querySelector('.compare-film-tip')?.textContent?.trim() || '',
+        items,
+      }
+    })
+  const active59 = () => page.evaluate(() => [...document.querySelectorAll('.compare-cell')].map((el) => ({ active: el.classList.contains('is-active'), id: el.getAttribute('data-id'), name: (el.querySelector('.compare-name')?.textContent || '').trim(), tag: el.querySelector('.compare-active-tag')?.textContent || '' })))
+
+  /* 59a 未激活：底部栏显示提示；滚轮不换图；Ctrl+Shift+C 提示先点一格 */
+  const idleFilm59 = await filmState59()
+  ok(
+    '59a 打开对比尚未点格子：底部栏显示操作提示、无缩略图，且没有激活格',
+    idleFilm59 && idleFilm59.idle && /点一张图/.test(idleFilm59.idleText) && idleFilm59.items.length === 0 && (await page.locator('.compare-cell.is-active').count()) === 0,
+    JSON.stringify(idleFilm59),
+  )
+  const bodyBox59 = await page.locator('.compare-body').boundingBox()
+  await page.mouse.move(bodyBox59.x + bodyBox59.width / 2, bodyBox59.y + bodyBox59.height / 2)
+  await page.mouse.wheel(0, 120)
+  await wait(350)
+  ok('59a 未激活时滚轮不换图', JSON.stringify(await cmpNames59()) === JSON.stringify(['珠宝空间参考图_5.png', '珠宝空间参考图_7.png']), JSON.stringify(await cmpNames59()))
+  await seedClip58('IDLE_KEEP')
+  await page.keyboard.press('Control+Shift+C')
+  await wait(350)
+  ok('59a 对比层未点格时 Ctrl+Shift+C 只提示先点一格，剪贴板不动', /先点一下/.test(await page.locator('.toast').innerText()) && String(await clipRaw58()).trim() === 'IDLE_KEEP', await page.locator('.toast').innerText())
+
+  /* 59b 点第 1 格激活 → 来源=挑选单（优先于文件夹）、候选 6 张、当前=entry5、其它格 entry7 标灰禁用 */
+  await page.locator('.compare-cell').nth(0).click()
+  await wait(350)
+  const act59a = await active59()
+  const film59a = await filmState59()
+  ok(
+    '59b 点第 1 格 → 只有它激活（高亮 + 「当前 · 滚轮切换」角标），底部来源=挑选单《挑选单》1 / 6',
+    act59a[0].active && !act59a[1].active && act59a[0].tag.includes('滚轮切换') && film59a && !film59a.idle &&
+      /挑选单《挑选单》/.test(film59a.source) && film59a.pos === '1 / 6',
+    JSON.stringify({ act59a, film: film59a && { source: film59a.source, pos: film59a.pos } }),
+  )
+  ok(
+    '59b 底栏 6 张缩略图：entry5 高亮「当前」，entry7 标灰禁用（已在另一格）',
+    film59a.items.length === 6 &&
+      film59a.items[0].id === idOf59(5) && film59a.items[0].on && film59a.items[0].cur &&
+      film59a.items.find((x) => x.id === idOf59(7))?.used === true &&
+      film59a.items.find((x) => x.id === idOf59(7))?.disabled === true &&
+      !film59a.items.find((x) => x.id === idOf59(7))?.on,
+    JSON.stringify(film59a.items),
+  )
+
+  /* 59c 滚轮向下 1 次 → 当前格 entry5 → entry6（跳过？没有跳，entry6 可用）；另一格不动 */
+  await page.mouse.move(bodyBox59.x + bodyBox59.width / 2, bodyBox59.y + bodyBox59.height / 2)
+  await page.mouse.wheel(0, 120)
+  await wait(350)
+  const film59b = await filmState59()
+  ok(
+    '59c 滚轮向下 → 当前格 5 → 6（挑选单里下一张），另一格仍是 7，进度 2 / 6',
+    JSON.stringify(await cmpNames59()) === JSON.stringify(['珠宝空间参考图_6.png', '珠宝空间参考图_7.png']) &&
+      film59b.pos === '2 / 6' && film59b.items.find((x) => x.id === idOf59(6))?.on === true,
+    JSON.stringify({ names: await cmpNames59(), pos: film59b.pos }),
+  )
+
+  /* 59d 滚轮向上 1 次 → 回到 entry5 */
+  await page.mouse.wheel(0, -120)
+  await wait(350)
+  const film59c = await filmState59()
+  ok(
+    '59d 滚轮向上 → 回到 5（进度 1 / 6）',
+    JSON.stringify(await cmpNames59()) === JSON.stringify(['珠宝空间参考图_5.png', '珠宝空间参考图_7.png']) && film59c.pos === '1 / 6',
+    JSON.stringify({ names: await cmpNames59(), pos: film59c.pos }),
+  )
+
+  /* 59e 直接点底栏缩略图（entry10）→ 当前格跳过去 */
+  await page.locator(`.compare-film-item[data-id="${idOf59(10)}"]`).click()
+  await wait(350)
+  const film59d = await filmState59()
+  ok(
+    '59e 点底栏 entry10 缩略图 → 当前格换成 10、进度 6 / 6，另一格仍 7',
+    JSON.stringify(await cmpNames59()) === JSON.stringify(['珠宝空间参考图_10.png', '珠宝空间参考图_7.png']) &&
+      film59d.pos === '6 / 6' && film59d.items.find((x) => x.id === idOf59(10))?.on === true,
+    JSON.stringify({ names: await cmpNames59(), pos: film59d.pos }),
+  )
+
+  /* 59f 对比层里 Ctrl+Shift+C/V 作用当前格（此时当前格是 entry10） */
+  await page.keyboard.press('Control+Shift+C')
+  await wait(400)
+  const clip59 = String(await clipRaw58()).replace(/\r\n/g, '\n').trim()
+  ok('59f 对比层里 Ctrl+Shift+C 复制当前格那张（entry10）的全部标签', clip59.split('\n').includes('店铺-街边店') && clip59.split('\n').includes('不锈钢、铁、铝【硬】'), JSON.stringify(clip59))
+  await seedClip58('木饰面')
+  await page.keyboard.press('Control+Shift+V')
+  await wait(1000)
+  const tags59f = await page.evaluate((id) => window.__tagsOf(id), idOf59(10))
+  ok('59f 对比层里 Ctrl+Shift+V 把「木饰面」追加到当前格那张（entry10）', tags59f.includes('t7'), JSON.stringify(tags59f))
+
+  /* 59g 退出对比；选两张不在挑选单里的同夹图（20、21）→ 来源回落到所在文件夹 */
+  await page.keyboard.press('Escape')
+  await wait(400)
+  eq('59g Esc 退出对比', await page.locator('.compare').count(), 0)
+  await page.evaluate(() => window.__menuTop = [])
+  await cell59(20).click()
+  await wait(150)
+  await cell59(21).click({ modifiers: ['Control'] })
+  await wait(200)
+  await page.keyboard.press('m')
+  await page.waitForSelector('.compare')
+  await wait(450)
+  await page.locator('.compare-cell').nth(0).click()
+  await wait(350)
+  const film59e = await filmState59()
+  ok(
+    '59g 不在挑选单 → 来源回落到所在文件夹「01-品牌珠宝空间」（294 张本层图片，含当前在 20 / 294）',
+    film59e && /文件夹「01-品牌珠宝空间」/.test(film59e.source) && film59e.pos === '20 / 294' && film59e.items.length === 294,
+    JSON.stringify({ source: film59e && film59e.source, pos: film59e && film59e.pos, n: film59e && film59e.items.length }),
+  )
+
+  /* 59h 滚轮向下：下一张 21 已在另一格 → 跳过它到 22 */
+  const bodyBox59b = await page.locator('.compare-body').boundingBox()
+  await page.mouse.move(bodyBox59b.x + bodyBox59b.width / 2, bodyBox59b.y + bodyBox59b.height / 2)
+  await page.mouse.wheel(0, 120)
+  await wait(350)
+  const film59f = await filmState59()
+  ok(
+    '59h 滚轮向下：下一张 entry21 已在另一格（跳过）→ 当前格 20→22，另一格仍 21，进度 22 / 294',
+    JSON.stringify(await cmpNames59()) === JSON.stringify(['珠宝空间参考图_22.png', '珠宝空间参考图_21.png']) && film59f.pos === '22 / 294',
+    JSON.stringify({ names: await cmpNames59(), pos: film59f.pos }),
+  )
+
+  /* 59i 点底栏最后一张（entry299）再向下滚 → 首尾循环回第一张（entry0） */
+  await page.locator(`.compare-film-item[data-id="${idOf59(299)}"]`).click()
+  await wait(400)
+  const film59g = await filmState59()
+  await page.mouse.move(bodyBox59b.x + bodyBox59b.width / 2, bodyBox59b.y + bodyBox59b.height / 2)
+  await page.mouse.wheel(0, 120)
+  await wait(350)
+  const film59h = await filmState59()
+  ok(
+    '59i 尾端 entry299（294 / 294）再向下滚 → 首尾循环到第一张 entry0（1 / 294），另一格仍 21',
+    JSON.stringify(await cmpNames59()) === JSON.stringify(['IMG,2024,000.png', '珠宝空间参考图_21.png']) &&
+      film59g.pos === '294 / 294' && film59h.pos === '1 / 294',
+    JSON.stringify({ mid: film59g.pos, end: film59h.pos, names: await cmpNames59() }),
+  )
+  await page.keyboard.press('Escape')
+  await wait(350)
+  eq('59 收尾：Esc 退出对比', await page.locator('.compare').count(), 0)
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 60. v0.7.52：范围面板 UI 迭代（4 合 1 按钮 / 单选 / 全部 / 搜索清除 /
+   *     浅蓝历史框 + 历史|清空 + 展开行数 / 底栏对齐 / 常驻右侧）
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 60. 范围面板 v0.7.52（搜索清除 / 历史框 / 4合1 / 单选 / 底栏对齐 / 常驻右侧） ==')
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith('__pc_store__:')) localStorage.removeItem(k)
+    }
+    localStorage.removeItem('__f44_folders')
+  })
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.getByRole('button', { name: '扫描', exact: true }).click()
+  await page.waitForFunction(() => /扫描完成|缓存已保存|缓存保存失败/.test(document.body.innerText), null, { timeout: 20000 })
+  await wait(800)
+  await page.locator('.view-switch button', { hasText: '筛选' }).click()
+  await wait(500)
+  if ((await page.locator('.scope-panel').count()) === 0) {
+    await page.locator('.scope-caret').click()
+    await page.waitForSelector('.scope-panel')
+  }
+  await wait(350)
+
+  const row60 = (name) =>
+    page
+      .locator('.scope-panel .folder-row-wrap', { has: page.locator('.folder-row', { hasText: name }) })
+      .first()
+  const openSet60 = async () => {
+    await page.locator('.topbar-right [aria-label="设置"]').click()
+    await page.waitForSelector('.settings')
+    await wait(250)
+  }
+  const closeSet60 = async () => {
+    await page.locator('.settings').getByRole('button', { name: '关闭' }).click()
+    await wait(350)
+  }
+  const pinSec60 = () => page.locator('.settings .set-sec', { hasText: '筛选范围面板' })
+  const ensurePanel60 = async () => {
+    if ((await page.locator('.scope-panel').count()) === 0) {
+      await page.locator('.scope-caret').click()
+      await page.waitForSelector('.scope-panel')
+    }
+    await wait(250)
+  }
+
+  /* ── 60a 第 4 行：4 合 1 分段按钮（全库 | 反选 | 仅已选 | 仅命中）+ 单选 + 已选数据 ── */
+  eq(
+    '60a 第 4 行 4 合 1 分段按钮：全库 | 反选 | 仅已选 | 仅命中',
+    (await page.locator('.scope-bulk-mode button').allInnerTexts()).map((x) => x.trim()),
+    ['全库', '反选', '仅已选', '仅命中'],
+  )
+  const single60 = () => page.locator('.scope-bulk-row input[data-single="1"]')
+  const bulkGeom60 = await page.evaluate(() => {
+    const row = document.querySelector('.scope-bulk-row')
+    const seg = document.querySelector('.scope-bulk-mode')
+    const single = document.querySelector('.scope-single')
+    if (!row || !seg || !single) return null
+    const rr = row.getBoundingClientRect()
+    const sr = seg.getBoundingClientRect()
+    const gr = single.getBoundingClientRect()
+    const mid = (r) => Math.round(r.top + r.height / 2)
+    return {
+      sameLine: Math.abs(mid(sr) - mid(gr)) < 8,
+      overflow: row.scrollWidth - row.clientWidth,
+      order: gr.left >= sr.right - 1,
+    }
+  })
+  ok(
+    '60a 第 4 行只有「单选」一个复选框（默认未勾）；分段按钮 + 单选 + 已选数据同一行不溢出',
+    !(await single60().isChecked()) &&
+      (await page.locator('.scope-bulk-row input[type="checkbox"]').count()) === 1 &&
+      Boolean(bulkGeom60) && bulkGeom60.sameLine && bulkGeom60.order && bulkGeom60.overflow <= 1,
+    JSON.stringify(bulkGeom60),
+  )
+
+  /* ── 60b 「全选全部」改名「全部」+ 60c 搜索框清除图标 ── */
+  ok('60b 不搜索时全选复选框文案 = 「全部（N）」（N = 当前可选文件夹数，mock 里 4 个；不再叫「全选全部」）', /^全部（4）$/.test((await page.locator('.scope-all-check').innerText()).trim()), await page.locator('.scope-all-check').innerText())
+  ok('60c 搜索框为空时没有清除图标', (await page.locator('.scope-search-clear').count()) === 0)
+  await page.locator('.scope-search').fill('空间')
+  await wait(350)
+  ok(
+    '60c 输入后出现 × 清除图标；全选文案变「全选结果（N）」',
+    (await page.locator('.scope-search-clear').count()) === 1 &&
+      /^全选结果（\d+）$/.test((await page.locator('.scope-all-check').innerText()).trim()),
+    await page.locator('.scope-all-check').innerText(),
+  )
+  await page.locator('.scope-search-clear').click()
+  await wait(350)
+  ok(
+    '60c 点 × 清空搜索词：图标消失、恢复「全部（4）」、焦点仍在搜索框',
+    (await page.locator('.scope-search').inputValue()) === '' &&
+      (await page.locator('.scope-search-clear').count()) === 0 &&
+      /^全部（4）$/.test((await page.locator('.scope-all-check').innerText()).trim()) &&
+      (await page.evaluate(() => Boolean(document.activeElement && document.activeElement.classList.contains('scope-search')))),
+  )
+
+  /* ── 60d 仅已选 / 仅命中 两个分段开关各自独立 ── */
+  const onlySel60 = () => page.locator('.scope-bulk-row button[data-only-selected="1"]')
+  const onlyHit60 = () => page.locator('.scope-bulk-row button[data-hit-only="1"]')
+  await onlySel60().click()
+  await wait(300)
+  ok(
+    '60d 点「仅已选」→ 亮起（aria-pressed=true）；全库没选夹时列表提示「还没有已选的文件夹」',
+    (await onlySel60().getAttribute('aria-pressed')) === 'true' &&
+      (await onlyHit60().getAttribute('aria-pressed')) === 'false' &&
+      /还没有已选的文件夹/.test(await page.locator('.folder-list').innerText()),
+    (await page.locator('.folder-list').innerText()).slice(0, 60),
+  )
+  await onlySel60().click()
+  await wait(200)
+  await onlyHit60().click()
+  await wait(350)
+  const s60d = JSON.parse((await page.evaluate(() => window.__readKey('settings'))) || '{}')
+  ok(
+    '60d 点「仅命中」→ 亮起、settings.scopeOnlyHit=true，列表恢复显示文件夹',
+    (await onlyHit60().getAttribute('aria-pressed')) === 'true' &&
+      s60d.scopeOnlyHit === true &&
+      (await page.locator('.folder-list .folder-row').count()) >= 3,
+    `pressed=${await onlyHit60().getAttribute('aria-pressed')} scopeOnlyHit=${s60d.scopeOnlyHit}`,
+  )
+  await onlySel60().click()
+  await wait(250)
+  ok(
+    '60d 「仅已选」与「仅命中」可同时亮起（两个独立开关；同时开=只列已选且命中的夹）',
+    (await onlySel60().getAttribute('aria-pressed')) === 'true' && (await onlyHit60().getAttribute('aria-pressed')) === 'true',
+  )
+  await onlySel60().click()
+  await onlyHit60().click()
+  await wait(300)
+
+  /* ── 60e 「单选」：点夹只切换选它一个；再点唯一已选夹=取消；批量按钮禁用 ── */
+  await single60().check()
+  await wait(350)
+  const s60e0 = JSON.parse((await page.evaluate(() => window.__readKey('settings'))) || '{}')
+  ok(
+    '60e 勾「单选」→ 落盘 settings.scopeSingle=true；批量控件（全部 / 替换 / 追加 / 反选）全部禁用',
+    s60e0.scopeSingle === true &&
+      (await page.locator('.scope-all-check input[type="checkbox"]').isDisabled()) &&
+      (await page.locator('.scope-mode button', { hasText: '替换' }).isDisabled()) &&
+      (await page.locator('.scope-mode button', { hasText: '追加' }).isDisabled()) &&
+      (await page.locator('.scope-bulk-row button[data-invert="1"]').isDisabled()),
+  )
+  await row60('01-品牌珠宝空间').locator('.folder-row input[type="checkbox"]').click()
+  await wait(400)
+  ok(
+    '60e 单选开：点 F1 → 只选 F1（含子文件夹 420），F2 未勾',
+    (await scopeCount()) === 420 &&
+      (await row60('01-品牌珠宝空间').locator('.folder-row input[type="checkbox"]').isChecked()) &&
+      !(await row60('02-同业珠宝空间').locator('.folder-row input[type="checkbox"]').isChecked()) &&
+      /01-品牌珠宝空间/.test(await page.locator('.scope-main').innerText()),
+    `${await scopeCount()} / ${(await page.locator('.scope-main').innerText()).replace(/\n/g, ' ')}`,
+  )
+  await row60('02-同业珠宝空间').locator('.folder-row input[type="checkbox"]').click()
+  await wait(400)
+  ok(
+    '60e 再点 F2 → 切换为只选 F2（80），F1 取消（不是并集）',
+    (await scopeCount()) === 80 &&
+      (await row60('02-同业珠宝空间').locator('.folder-row input[type="checkbox"]').isChecked()) &&
+      !(await row60('01-品牌珠宝空间').locator('.folder-row input[type="checkbox"]').isChecked()) &&
+      /02-同业珠宝空间/.test(await page.locator('.scope-main').innerText()),
+    `${await scopeCount()} / ${(await page.locator('.scope-main').innerText()).replace(/\n/g, ' ')}`,
+  )
+  await row60('02-同业珠宝空间').locator('.folder-row input[type="checkbox"]').click()
+  await wait(400)
+  ok(
+    '60e 再点当前唯一已选的 F2 → 取消回全库（500），单选仍勾着',
+    (await scopeCount()) === 500 && (await single60().isChecked()) && /全库/.test(await page.locator('.scope-main').innerText()),
+    `${await scopeCount()} / ${(await page.locator('.scope-main').innerText()).replace(/\n/g, ' ')}`,
+  )
+
+  /* ── 60f 单选跨重启记住；关掉后恢复多选 ── */
+  await page.reload({ waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await ensurePanel60()
+  ok('60f 刷新后「单选」仍勾着（settings.scopeSingle 记住）', await single60().isChecked())
+  await single60().uncheck()
+  await wait(350)
+  const s60f = JSON.parse((await page.evaluate(() => window.__readKey('settings'))) || '{}')
+  ok(
+    '60f 取消单选 → 落盘 false，批量控件恢复可用',
+    s60f.scopeSingle === false &&
+      !(await page.locator('.scope-all-check input[type="checkbox"]').isDisabled()) &&
+      !(await page.locator('.scope-mode button', { hasText: '替换' }).isDisabled()),
+  )
+  await row60('01-品牌珠宝空间').locator('.folder-row input[type="checkbox"]').click()
+  await wait(250)
+  await row60('02-同业珠宝空间').locator('.folder-row input[type="checkbox"]').click()
+  await wait(350)
+  ok(
+    '60f 关掉单选后又能多选：F1 + F2 → 「已选 2 个」',
+    /已选\s*2\s*个/.test(await page.locator('.scope-selcount').innerText()) &&
+      (await row60('01-品牌珠宝空间').locator('.folder-row input[type="checkbox"]').isChecked()) &&
+      (await row60('02-同业珠宝空间').locator('.folder-row input[type="checkbox"]').isChecked()),
+    await page.locator('.scope-selcount').innerText(),
+  )
+
+  /* ── 60g 历史区：浅蓝圆角框（同右侧「最近使用」）+ 无「最近」字样 + 历史|清空 分段 + 清空 ── */
+  const histBox60 = page.locator('.scope-history')
+  const histStyle60 = await page.evaluate(() => {
+    const b = document.querySelector('.scope-history')
+    if (!b) return null
+    const cs = getComputedStyle(b)
+    const btns = [...b.querySelectorAll('.scope-hist-mode button')].map((x) => ({
+      text: (x.textContent || '').trim(),
+      pressed: x.getAttribute('aria-pressed'),
+    }))
+    return { bg: cs.backgroundColor, border: cs.borderTopColor, radius: cs.borderTopLeftRadius, text: b.innerText, btns }
+  })
+  ok(
+    '60g 历史记录 + 历史|清空 包在浅蓝圆角框里（#eef3ff 底 / 8px 圆角，同右侧「最近使用」），开头不再有「最近」字样',
+    (await histBox60.count()) === 1 &&
+      Boolean(histStyle60) &&
+      histStyle60.bg === 'rgb(238, 243, 255)' &&
+      histStyle60.radius === '8px' &&
+      !/^\s*最近/.test(histStyle60.text) &&
+      JSON.stringify(histStyle60.btns) === JSON.stringify([{ text: '历史', pressed: 'false' }, { text: '清空', pressed: null }]),
+    JSON.stringify(histStyle60 && { bg: histStyle60.bg, border: histStyle60.border, radius: histStyle60.radius, btns: histStyle60.btns }),
+  )
+  const histChipsBefore60 = await page.locator('.scope-history .scope-recent-btn').count()
+  ok('60g 历史框里有刚选过的文件夹记录', histChipsBefore60 >= 1, String(histChipsBefore60))
+  await page.locator('.scope-history [data-history-clear="1"]').click()
+  await wait(350)
+  const rfAfter60 = await page.evaluate(() => window.__readKey('recent-folders'))
+  ok(
+    '60g 点「清空」→ 历史区（整个框）消失、recent-folders 清空',
+    (await page.locator('.scope-history').count()) === 0 && JSON.parse(String(rfAfter60) || '[]').length === 0,
+    String(rfAfter60),
+  )
+
+  /* ── 60h 常驻左侧：底栏与右侧页脚同高 26px，文件夹列表底边 = 右侧图片区底边（页脚顶） ── */
+  await openSet60()
+  const pinSecH = pinSec60()
+  await pinSecH.locator('input[data-pin-master]').check()
+  await wait(200)
+  const viewBoxes60 = pinSecH.locator('.set-pin-views input[type=checkbox]')
+  if (!(await viewBoxes60.nth(0).isChecked())) await viewBoxes60.nth(0).check()
+  await wait(250)
+  ok(
+    '60h 设置里新增「固定在：左侧 | 右侧」（默认左侧高亮）',
+    (await pinSecH.locator('.set-pin-side [data-pin-side-btn="left"]').getAttribute('class')) === 'on' &&
+      (await pinSecH.locator('.set-pin-side [data-pin-side-btn="right"]').getAttribute('class')) === '',
+  )
+  await closeSet60()
+  await wait(450)
+  const align60 = await page.evaluate(() => {
+    const panel = document.querySelector('.scope-panel.is-pinned')
+    const foot = panel && panel.querySelector('.scope-foot')
+    const list = panel && panel.querySelector('.folder-list')
+    const footer = document.querySelector('.footer')
+    const work = document.querySelector('.work')
+    if (!panel || !foot || !list || !footer || !work) return null
+    const r = (el) => el.getBoundingClientRect()
+    return {
+      footH: Math.round(r(foot).height * 2) / 2,
+      footerH: Math.round(r(footer).height * 2) / 2,
+      listBottom: Math.round(r(list).bottom),
+      footerTop: Math.round(r(footer).top),
+      workBottom: Math.round(r(work).bottom),
+    }
+  })
+  ok(
+    '60h 常驻左侧：左底栏高 = 右页脚高（26px）；文件夹列表底边 = 右侧图片区底边 = 页脚顶（±1px）',
+    Boolean(align60) &&
+      align60.footH === align60.footerH &&
+      Math.abs(align60.footH - 26) <= 0.5 &&
+      Math.abs(align60.listBottom - align60.footerTop) <= 1 &&
+      Math.abs(align60.workBottom - align60.footerTop) <= 1,
+    JSON.stringify(align60),
+  )
+
+  /* ── 60i 常驻右侧：贴右边缘；主区/工具栏/页脚/看图让出右边；把手在左边缘、往左拖变宽 ── */
+  await openSet60()
+  await pinSec60().locator('.set-pin-side [data-pin-side-btn="right"]').click()
+  await wait(300)
+  await closeSet60()
+  await wait(450)
+  const right60 = await page.evaluate(() => {
+    const panel = document.querySelector('.scope-panel.is-pinned')
+    const work = document.querySelector('.work')
+    const tb = document.querySelector('.toolbar')
+    const ft = document.querySelector('.footer')
+    if (!panel || !work || !tb || !ft) return null
+    const pr = panel.getBoundingClientRect()
+    const cs = (el, prop) => Math.round(Number(getComputedStyle(el)[prop].replace('px', '')))
+    const grip = panel.querySelector('.scope-grip')
+    const wr = work.getBoundingClientRect()
+    return {
+      cls: panel.className,
+      rightGap: Math.round(window.innerWidth - pr.right),
+      width: Math.round(pr.width),
+      workPadL: cs(work, 'paddingLeft'),
+      workPadR: cs(work, 'paddingRight'),
+      tbPadR: cs(tb, 'paddingRight'),
+      ftPadR: cs(ft, 'paddingRight'),
+      workRight: Math.round(wr.right),
+      panelLeft: Math.round(pr.left),
+      gripGap: grip ? Math.round(grip.getBoundingClientRect().left - pr.left) : -1,
+      appCls: document.querySelector('.app')?.className || '',
+      saved: JSON.parse(window.__readKey('settings') || '{}').scopePinSide,
+    }
+  })
+  ok(
+    '60i 固定在右侧：面板贴右边缘；主区/工具栏/页脚改为右侧让位 360、左侧 0；把手移到左边缘；主区右边界不越过面板',
+    Boolean(right60) &&
+      /\bis-right\b/.test(right60.cls) &&
+      right60.rightGap === 0 &&
+      right60.workPadL === 0 &&
+      right60.workPadR === 360 &&
+      right60.tbPadR >= 368 &&
+      right60.ftPadR >= 368 &&
+      right60.workRight - right60.workPadR <= right60.panelLeft + 1 &&
+      right60.gripGap >= 0 &&
+      right60.gripGap <= 2 &&
+      /\bhas-scope-pin-right\b/.test(right60.appCls) &&
+      right60.saved === 'right',
+    JSON.stringify(right60),
+  )
+  const wBefore60 = right60 ? right60.width : 0
+  const gb60 = await page.locator('.scope-grip').boundingBox()
+  await page.mouse.move(gb60.x + 3, gb60.y + gb60.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(gb60.x + 3 - 60, gb60.y + gb60.height / 2, { steps: 8 })
+  await page.mouse.up()
+  await wait(500)
+  const wAfter60 = await page.locator('.scope-panel.is-pinned').evaluate((el) => Math.round(el.getBoundingClientRect().width))
+  const savedW60 = JSON.parse((await page.evaluate(() => window.__readKey('settings'))) || '{}').scopePinWidth
+  ok(
+    '60i 右侧时往左拖把手 60 → 面板变宽约 60，松手落盘 scopePinWidth',
+    Math.abs(wAfter60 - wBefore60 - 60) <= 6 && Math.abs(savedW60 - wAfter60) <= 1,
+    `${wBefore60} -> ${wAfter60} / saved=${savedW60}`,
+  )
+  const rightAlign60 = await page.evaluate(() => {
+    const panel = document.querySelector('.scope-panel.is-pinned')
+    const list = panel && panel.querySelector('.folder-list')
+    const footer = document.querySelector('.footer')
+    return list && footer ? { listBottom: Math.round(list.getBoundingClientRect().bottom), footerTop: Math.round(footer.getBoundingClientRect().top) } : null
+  })
+  ok('60i 固定在右侧时底边同样对齐（列表底 = 页脚顶 ±1px）', Boolean(rightAlign60) && Math.abs(rightAlign60.listBottom - rightAlign60.footerTop) <= 1, JSON.stringify(rightAlign60))
+  /* 复原：位置先回左侧（左/右按钮只在总开关开着时可用），再关总开关 */
+  await openSet60()
+  await pinSec60().locator('.set-pin-side [data-pin-side-btn="left"]').click()
+  await wait(250)
+  await pinSec60().locator('input[data-pin-master]').uncheck()
+  await wait(300)
+  await closeSet60()
+  await wait(300)
+  if ((await page.locator('.scope-panel').count()) > 0) await page.keyboard.press('Escape')
+  await wait(200)
+
+  /* ── 60j 历史区展开 2 行 ↔ N 行 + 设置数字（10/20/任意，2–30 夹取） ── */
+  const longFolders60 = [
+    { id: '1', name: '01-参考库', parentId: '0', fileCount: 500, inTrash: false },
+    ...Array.from({ length: 30 }, (_, i) => ({
+      id: 'h' + String(i + 1).padStart(2, '0'),
+      name: '历史测试夹' + String(i + 1).padStart(2, '0'),
+      parentId: '1',
+      fileCount: 10,
+      inTrash: false,
+    })),
+  ]
+  await page.evaluate(
+    (fs) => {
+      localStorage.setItem('__f44_folders', JSON.stringify(fs))
+      localStorage.setItem('__pc_store__:recent-folders', JSON.stringify(fs.slice(1).map((f) => f.id)))
+      localStorage.removeItem('__pc_store__:saved-scope')
+      for (const k of ['saved-filter', 'settings', 'last-error']) localStorage.removeItem('__pc_store__:' + k)
+    },
+    longFolders60,
+  )
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.locator('.view-switch button', { hasText: '筛选' }).click()
+  await wait(450)
+  await ensurePanel60()
+  await wait(300)
+  const histInfo60 = () =>
+    page.evaluate(() => {
+      const box = document.querySelector('.scope-history')
+      const list = box && box.querySelector('.scope-history-list')
+      const chips = box ? [...box.querySelectorAll('.scope-recent-btn')] : []
+      const fl = document.querySelector('.folder-list')
+      const cs = list ? getComputedStyle(list) : null
+      return box && list && fl
+        ? {
+            open: list.getAttribute('data-history-open'),
+            chips: chips.length,
+            clientH: Math.round(list.clientHeight),
+            maxH: cs ? Math.round(Number(cs.maxHeight.replace('px', ''))) : -1,
+            listH: Math.round(fl.getBoundingClientRect().height),
+            pressed: box.querySelector('[data-history-toggle="1"]')?.getAttribute('aria-pressed'),
+          }
+        : null
+    })
+  const h0_60 = await histInfo60()
+  ok(
+    '60j 默认折叠：30 条历史只显示最多 2 行（max-height 49px = 2×27-5），文件夹列表占满剩余高度',
+    Boolean(h0_60) &&
+      h0_60.open === '0' &&
+      h0_60.chips === 30 &&
+      h0_60.maxH === 49 &&
+      h0_60.clientH <= 49 &&
+      h0_60.pressed === 'false',
+    JSON.stringify(h0_60),
+  )
+  await page.locator('.scope-history [data-history-toggle="1"]').click()
+  await wait(350)
+  const h1_60 = await histInfo60()
+  ok(
+    '60j 点「历史」→ 展开到 10 行（max-height 265px = 10×27-5），按钮亮起；下方文件夹列表相应变矮（≥150px）',
+    Boolean(h1_60) &&
+      h1_60.open === '1' &&
+      h1_60.pressed === 'true' &&
+      h1_60.maxH === 265 &&
+      h1_60.clientH > 150 &&
+      h0_60.listH - h1_60.listH >= 150,
+    JSON.stringify({ h0: h0_60 && { listH: h0_60.listH, clientH: h0_60.clientH }, h1: h1_60 }),
+  )
+  await page.locator('.scope-history [data-history-toggle="1"]').click()
+  await wait(300)
+  const h2_60 = await histInfo60()
+  ok('60j 再点「历史」→ 收回 2 行（max-height 49px），文件夹列表高度回来', Boolean(h2_60) && h2_60.open === '0' && h2_60.maxH === 49 && Math.abs(h2_60.listH - h0_60.listH) <= 2, JSON.stringify(h2_60))
+
+  /* 设置里的数值控制展开行数：10 → 20 → 越界夹到 30 → 回到 10 */
+  await openSet60()
+  const histInput60 = pinSec60().locator('[data-history-rows-input="1"]')
+  ok('60j 设置里出现「历史区展开行数」数字框，默认 10', (await histInput60.count()) === 1 && (await histInput60.inputValue()) === '10')
+  await histInput60.fill('20')
+  await wait(350)
+  const s20 = JSON.parse((await page.evaluate(() => window.__readKey('settings'))) || '{}')
+  ok('60j 填 20 → settings.historyRows=20', s20.historyRows === 20, String(s20.historyRows))
+  await histInput60.fill('99')
+  await wait(350)
+  const s30 = JSON.parse((await page.evaluate(() => window.__readKey('settings'))) || '{}')
+  ok('60j 填 99 → 夹到上限 30（输入框显示 30，historyRows=30）', s30.historyRows === 30 && (await histInput60.inputValue()) === '30', `${s30.historyRows}/${await histInput60.inputValue()}`)
+  await histInput60.fill('10')
+  await wait(350)
+  await closeSet60()
+  await wait(300)
+  await ensurePanel60()
+  await wait(250)
+  /* 历史展开状态在组件里保留（面板没卸载）；无论开/关，把展开后的 max-height 断言按当前状态点一下 */
+  if ((await page.locator('.scope-history-list').getAttribute('data-history-open')) !== '1') {
+    await page.locator('.scope-history [data-history-toggle="1"]').click()
+    await wait(300)
+  }
+  await openSet60()
+  await pinSec60().locator('[data-history-rows-input="1"]').fill('20')
+  await wait(350)
+  await closeSet60()
+  await wait(300)
+  await ensurePanel60()
+  await wait(250)
+  const h3_60 = await histInfo60()
+  ok(
+    '60j 改成 20 行后：展开的 max-height = 535px（20×27-5），内容够不够都不超 20 行',
+    Boolean(h3_60) && h3_60.open === '1' && h3_60.maxH === 535,
+    JSON.stringify(h3_60),
+  )
+  await page.locator('.scope-history [data-history-clear="1"]').click()
+  await wait(350)
+  ok('60j 点「清空」→ 历史框消失', (await page.locator('.scope-history').count()) === 0)
+  await page.evaluate(() => localStorage.removeItem('__f44_folders'))
+  if ((await page.locator('.scope-panel').count()) > 0) await page.keyboard.press('Escape')
   await wait(200)
 
   /* 收尾 */
