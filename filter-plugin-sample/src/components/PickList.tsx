@@ -104,8 +104,9 @@ export const PickList = memo(function PickList({
           clickMode={clickMode}
           onOpen={onOpen}
           selectedIds={selectedIds}
-          // 挑选单里每一张都在挑选单里 —— 红方块全亮是对的（跟其它视图保持同一套语义）
+          // 挑选单里每一张本来就在单里：v0.7.59 起不再重复画左下角圆点（用户要求）
           pickIds={entries.map((e) => e.id)}
+          hidePickDots
           trashedIds={trashedIds}
           onSelect={onSelect}
           onContextMenu={onContextMenu}

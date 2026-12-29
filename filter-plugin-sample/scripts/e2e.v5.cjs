@@ -9743,6 +9743,87 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   })
   await wait(150)
 
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 68. v0.7.59：挑选单页不显示左下角标记 / 已挑选标记改紫色圆点（与左上角序号同尺寸）
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 68. v0.7.59（挑选单标记：紫色圆点 / 挑选单页不显示） ==')
+  await page.evaluate(() => {
+    localStorage.removeItem('__pc_store__:picklists')
+    localStorage.removeItem('__pc_store__:picklist')
+    localStorage.removeItem('__pc_store__:saved-filter')
+    localStorage.removeItem('__pc_store__:saved-scope')
+  })
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(650)
+  await page.locator('.grid-cell').nth(0).click()
+  await wait(200)
+  await page.keyboard.press('q')
+  await wait(450)
+  const dot68 = await page.evaluate(() => {
+    const cell = document.querySelector('.grid-cell.is-selected')
+    if (!cell) return null
+    const dot = cell.querySelector('.pick-dot')
+    const badge = cell.querySelector('.pick-badge')
+    if (!dot || !badge) return null
+    const ds = getComputedStyle(dot)
+    const db = dot.getBoundingClientRect()
+    const bb = badge.getBoundingClientRect()
+    return {
+      bg: ds.backgroundColor,
+      radius: ds.borderTopLeftRadius,
+      dotW: Math.round(db.width),
+      dotH: Math.round(db.height),
+      badgeW: Math.round(bb.width),
+      badgeH: Math.round(bb.height),
+      dotShadow: ds.boxShadow,
+    }
+  })
+  ok(
+    '68a 已挑选标记改为紫色圆点（#6e5df6、radius 9px）、18×18 与左上角序号圆章同尺寸；不再有 2px 白描边',
+    Boolean(dot68) && dot68.bg === 'rgb(110, 93, 246)' && dot68.radius === '9px' &&
+      dot68.dotW === 18 && dot68.dotH === 18 && dot68.dotW === dot68.badgeW && dot68.dotH === dot68.badgeH &&
+      !/255, 255, 255/.test(dot68.dotShadow),
+    JSON.stringify(dot68),
+  )
+  await page.locator('.view-switch button', { hasText: '挑选单' }).click()
+  await wait(650)
+  const pick68 = await page.evaluate(() => {
+    const cells = [...document.querySelectorAll('.pick .grid-cell')]
+    return {
+      cells: cells.length,
+      dots: document.querySelectorAll('.pick .grid-cell .pick-dot').length,
+      inPick: cells.filter((c) => c.getAttribute('data-in-pick') === '1').length,
+    }
+  })
+  ok(
+    '68b 挑选单页面：每张本来就在单里，不再显示左下角标记（有图、data-in-pick 仍是 1，但 .pick-dot 数量为 0）',
+    pick68.cells >= 1 && pick68.dots === 0 && pick68.inPick === pick68.cells,
+    JSON.stringify(pick68),
+  )
+  await page.locator('.view-switch button', { hasText: '文件夹' }).click()
+  await wait(650)
+  const part68 = await page.evaluate(() => {
+    const el = document.querySelector('.folder-card .pick-dot.part')
+    if (!el) return null
+    const cs = getComputedStyle(el)
+    const r = el.getBoundingClientRect()
+    return { bg: cs.backgroundColor, radius: cs.borderTopLeftRadius, w: Math.round(r.width), h: Math.round(r.height) }
+  })
+  ok(
+    '68c 文件夹卡片上的「部分已挑选」标记也是紫色圆形圆环（#6e5df6、radius 9px、18×18）',
+    Boolean(part68) && part68.bg === 'rgb(110, 93, 246)' && part68.radius === '9px' && part68.w === 18 && part68.h === 18,
+    JSON.stringify(part68),
+  )
+  await page.evaluate(() => {
+    localStorage.removeItem('__pc_store__:picklists')
+    localStorage.removeItem('__pc_store__:saved-filter')
+    localStorage.removeItem('__pc_store__:saved-scope')
+  })
+  await wait(150)
+
   /* 收尾 */
   await page.evaluate(() => {
     for (const k of ['saved-filter', 'saved-scope', 'picklists', 'picklist', 'recent-tags', 'folder-impressions', 'settings', 'last-error']) {

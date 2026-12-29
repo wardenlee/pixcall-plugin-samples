@@ -39,6 +39,7 @@ export const ImageGrid = memo(function ImageGrid({
   onOpen,
   selectedIds = [],
   pickIds = [],
+  hidePickDots = false,
   trashedIds = [],
   onSelect,
   onContextMenu,
@@ -55,11 +56,14 @@ export const ImageGrid = memo(function ImageGrid({
   /** 已选中的条目 id（顺序即角标序号；对比只取前 4 张） */
   selectedIds?: string[]
   /**
-   * 已在挑选单里的 id（2026-12-02 v0.7.3）→ 卡片**左下角**打红色方块。
-   * 与左上角的蓝色数字序号是两件事：序号是"这次选了第几张"（改选择就变），
-   * 红方块是"这张在挑选单里"（持久，直到清空挑选单）。
+   * 已在挑选单里的 id（2026-12-02 v0.7.3）→ 卡片**左下角**打紫色圆形标记（v0.7.59 由红方块改来，
+   * 与左上角序号圆章同尺寸 18px）。
+   * 与左上角的数字序号是两件事：序号是"这次选了第几张"（改选择就变），
+   * 圆点是"这张在挑选单里"（持久，直到清空挑选单）。
    */
   pickIds?: string[]
+  /** v0.7.59：挑选单视图里每张本来就在单里，左下角圆点不再显示（传 true 关掉） */
+  hidePickDots?: boolean
   /** 已移入回收站但还没刷新的 id → 整格变灰变暗，与正常图区分开 */
   trashedIds?: string[]
   /** 单击 / Ctrl 单击 / Shift 单击 */
@@ -177,7 +181,7 @@ export const ImageGrid = memo(function ImageGrid({
             >
               {selAt >= 0 && <span className="pick-badge grid-badge-num">{selAt + 1}</span>}
               {/* v0.7.3：左下角红方块 = 在挑选单里（持久）；左上角蓝数字 = 这次选的第几张（临时） */}
-              {pickSet.has(e.id) && <span className="pick-dot" aria-hidden="true" />}
+              {pickSet.has(e.id) && !hidePickDots && <span className="pick-dot" aria-hidden="true" />}
               {dead && <span className="grid-dead">已删</span>}
               {src && !bad && (
                 <img
