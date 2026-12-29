@@ -90,6 +90,13 @@ export interface Settings {
    * 留空 = 用系统默认程序打开。改这里即可换软件（设置面板里留了输入框与「恢复默认」）。
    */
   externalApp: string
+  /**
+   * v0.7.62：是否允许「收起小条后一拿到窗口 focus 就自动展开」（v0.7.58 的实验行为）。
+   * 默认关 —— 插件是独立顶层窗口（modal:false、无 parent），Windows 在主程序最小化、
+   * 切窗或后台激活时都会把 focus 递给小条，导致无人操作就自动弹回最大化。
+   * 需要时可在设置里显式开启；平时点小条任意处一步还原即可。
+   */
+  taskbarAutoExpand: boolean
 }
 
 /** v0.7.61：外部程序默认路径（用户 2026-12-29 指定：FastStone Image Viewer） */
@@ -131,6 +138,7 @@ export const DEFAULT_SETTINGS: Settings = {
   scopePinSide: 'left',
   startView: 'filter',
   externalApp: DEFAULT_EXTERNAL_APP,
+  taskbarAutoExpand: false,
 }
 
 const SETTINGS_KEY = 'settings'
@@ -155,6 +163,7 @@ function fresh(): Settings {
     scopePinSide: 'left',
     startView: 'filter',
     externalApp: DEFAULT_EXTERNAL_APP,
+    taskbarAutoExpand: false,
   }
 }
 
@@ -247,6 +256,8 @@ export async function loadSettings(): Promise<Settings> {
           : 'filter',
       // v0.7.61：外部程序路径（老数据没有这个字段 → 默认 FastStone；空串是合法值 = 用系统默认程序，要保留）
       externalApp: typeof o.externalApp === 'string' ? o.externalApp : DEFAULT_EXTERNAL_APP,
+      // v0.7.62：老存档没有这个字段 → 默认关，避免升上来就自动弹窗
+      taskbarAutoExpand: o.taskbarAutoExpand === true,
     }
   } catch {
     return fresh()

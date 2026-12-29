@@ -148,6 +148,8 @@ export function SettingsPanel({
   onChangeStartView,
   externalApp,
   onChangeExternalApp,
+  taskbarAutoExpand,
+  onChangeTaskbarAutoExpand,
   tagSort,
   groups,
   onSetActivePreset,
@@ -198,6 +200,9 @@ export function SettingsPanel({
   /* ── v0.7.61 外部程序路径（右键「用外部程序打开」用；默认 FastStone；空串 = 系统默认程序） ── */
   externalApp: string
   onChangeExternalApp: (v: string) => void
+  /* ── v0.7.62 实验：收起小条后是否允许 focus 触发自动展开（默认关，防误弹） ── */
+  taskbarAutoExpand: boolean
+  onChangeTaskbarAutoExpand: (v: boolean) => void
   /* ── v0.7.7 标签排序 ── */
   tagSort: TagSortState
   groups: GroupBucket[]
@@ -370,6 +375,25 @@ export function SettingsPanel({
               右侧面板可改<b>文件名</b>和<b>描述</b>（停手自动保存）、可点标签右侧的 × 一步移除、
               点所在文件夹能进入那个夹。改完<b>立刻写回库</b>，但宿主主界面<span>不会自动刷新</span>，
               切走再回来才看到 —— 宿主没给「通知刷新」的接口。面板宽度可以拖，记住上次的。
+            </div>
+          </div>
+
+          {/* v0.7.62：v0.7.58 的「点任务栏一步还原」改为默认关的实验开关 */}
+          <div className="set-sec set-taskbar-auto-expand" data-taskbar-auto-expand="1">
+            <div className="set-title">收起小条后的还原</div>
+            <label className="check set-check">
+              <input
+                type="checkbox"
+                checked={taskbarAutoExpand}
+                onChange={(e) => onChangeTaskbarAutoExpand(e.target.checked)}
+                data-taskbar-auto-expand-input="1"
+              />
+              允许「窗口一拿到焦点就自动展开」（实验，默认关）
+            </label>
+            <div className="set-tip">
+              默认<b>关闭</b>：平时<b>点小条任意处</b>一步展开（不用精准点「展开」按钮），也不会在主程序最小化、
+              切窗或完全没操作时自己弹成最大化。插件是独立顶层窗口，Windows 会把主程序最小化后空出来的焦点递给小条；
+              若打开这个开关，小条仍可能<b>误触发自动展开</b>，仅作实验保留。
             </div>
           </div>
 

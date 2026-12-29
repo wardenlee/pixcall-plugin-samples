@@ -295,6 +295,8 @@ export default function App() {
   const [startView, setStartView] = useState<StartView>('filter')
   /** v0.7.61：外部程序路径（右键「用外部程序打开」用）；默认 FastStone Image Viewer，设置面板里可改 */
   const [externalApp, setExternalApp] = useState(DEFAULT_EXTERNAL_APP)
+  /** v0.7.62：收起小条后是否允许「一拿到 focus 就自动展开」（默认关，避免主程序最小化/无操作时误弹出最大化） */
+  const [taskbarAutoExpand, setTaskbarAutoExpand] = useState(false)
   /** 当前这张图的宿主详情（description / size / 时间等只有宿主有，扫描缓存里没有） */
   const [viewerDetail, setViewerDetail] = useState<EntryDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
@@ -359,7 +361,7 @@ export default function App() {
   const folderAnchorRef = useRef<string | null>(null)
 
   const notify = useCallback((msg: string) => setToast(msg), [])
-  const win = useWindowStage(notify)
+  const win = useWindowStage(notify, taskbarAutoExpand)
 
   const scanAbortRef = useRef(false)
   const lastFoldersRef = useRef<{ ids: string[]; includeSub: boolean } | null>(null)
@@ -459,6 +461,7 @@ export default function App() {
           scopePinSide: 'left' as const,
           startView: 'filter' as const,
           externalApp: DEFAULT_EXTERNAL_APP,
+          taskbarAutoExpand: false,
         })),
         loadRecentTags().catch(() => [] as string[]),
         readImpressionFolders().catch(() => [] as string[]),
@@ -480,6 +483,7 @@ export default function App() {
       setScopePinSide(prefs.scopePinSide)
       setStartView(prefs.startView)
       setExternalApp(prefs.externalApp)
+      setTaskbarAutoExpand(prefs.taskbarAutoExpand)
       // v0.7.54：启动时按设置打开默认视图（筛选 / 看图 / 文件夹 / 挑选单）
       setView(prefs.startView)
       setTagSort(prefs.tagSort)
@@ -1522,6 +1526,10 @@ export default function App() {
     setExternalApp(v)
   }, [])
 
+  const changeTaskbarAutoExpand = useCallback((v: boolean) => {
+    setTaskbarAutoExpand(v)
+  }, [])
+
   /** v0.7.49：置顶/取消置顶文件夹（最多 50 个；顺序 = 加入顺序，新加的排最后） */
   const togglePinnedFolder = useCallback((id: string) => {
     setPinnedFolders((prev) => {
@@ -1635,8 +1643,8 @@ export default function App() {
   // 设置落盘：所有字段一起写；只在 ready 之后写，避免启动阶段拿默认值覆盖已存的设置
   useEffect(() => {
     if (phase !== 'ready') return
-    void saveSettings({ clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, scopePinnedFolders: pinnedFolders, scopeExpandedFolders: expandedFolders, scopeSingle, historyRows, scopePinSide, startView, externalApp }).catch(() => {})
-  }, [clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, pinnedFolders, expandedFolders, scopeSingle, historyRows, scopePinSide, startView, externalApp, phase])
+    void saveSettings({ clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, scopePinnedFolders: pinnedFolders, scopeExpandedFolders: expandedFolders, scopeSingle, historyRows, scopePinSide, startView, externalApp, taskbarAutoExpand }).catch(() => {})
+  }, [clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, pinnedFolders, expandedFolders, scopeSingle, historyRows, scopePinSide, startView, externalApp, taskbarAutoExpand, phase])
 
   useEffect(() => {
     if (phase !== 'ready') return
@@ -3431,14 +3439,22 @@ export default function App() {
   )
 
   /* v0.7.34：收起成小条（假最小化）—— 整页换成一个 360×32 的小条（v0.7.36 由 48 压到 1 行高），
-     只留 图标 + 标题 + 「展开」+ 关闭 ✕；点「展开」回收起前位置大小（含最大化态）。 */
+     只留 图标 + 标题 + 「展开」+ 关闭 ✕；点「展开」回收起前位置大小（含最大化态）。
+     v0.7.62：整条小条都可点展开（关闭 ✕ 除外），替代 v0.7.58 那条会被系统焦点误触发的自动展开。 */
   if (win.collapsed) {
     return (
       <div className="mini-bar" role="toolbar" aria-label="Pixcall 增强筛选（已收起）">
-        <span className="mini-icon" aria-hidden="true">
-          <IconFilter size={14} />
-        </span>
-        <span className="mini-title">Pixcall 增强筛选</span>
+        <button
+          type="button"
+          className="mini-restore"
+          onClick={() => void win.expand()}
+          title="点这里展开窗口（回到收起前的位置与大小）"
+        >
+          <span className="mini-icon" aria-hidden="true">
+            <IconFilter size={14} />
+          </span>
+          <span className="mini-title">Pixcall 增强筛选</span>
+        </button>
         <button
           type="button"
           className="mini-expand"
@@ -4018,6 +4034,8 @@ export default function App() {
           onChangeStartView={changeStartView}
           externalApp={externalApp}
           onChangeExternalApp={changeExternalApp}
+          taskbarAutoExpand={taskbarAutoExpand}
+          onChangeTaskbarAutoExpand={changeTaskbarAutoExpand}
           onToggleScopePin={(on) => {
             setScopePin(on)
             notify(

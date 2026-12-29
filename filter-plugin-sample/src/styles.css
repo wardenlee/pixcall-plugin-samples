@@ -4328,3 +4328,24 @@ body {
   min-width: 180px;
   font-size: 12px;
 }
+
+/* ═══════ v0.7.62：小条主体（图标 + 标题）一步展开；容器仍可拖动，按钮不误触 ═══════ */
+.mini-restore {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.mini-restore:hover .mini-title {
+  color: #4a37c9;
+}

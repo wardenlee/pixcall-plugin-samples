@@ -115,7 +115,7 @@ function clampToWorkArea(b: Bounds): Bounds {
   return { x, y, w, h }
 }
 
-export function useWindowStage(notify: (msg: string) => void): WindowStageApi {
+export function useWindowStage(notify: (msg: string) => void, autoExpandOnFocus = false): WindowStageApi {
   const [stage, setStage] = useState<WindowStage>('normal')
   const [supported, setSupported] = useState(true)
   const [collapsed, setCollapsed] = useState(false)
@@ -339,22 +339,32 @@ export function useWindowStage(notify: (msg: string) => void): WindowStageApi {
     setCollapsed(false)
   }, [])
 
-  /* v0.7.58：收起成小条后，用户点 Windows 任务栏把插件叫回前台 → 自动展开成收起前的窗口（普通/最大化），
-     不用再点一次小条上的「展开」。
-     只看「窗口拿到焦点 / 重新可见」；若这次焦点/可见是用户戳小条本身带来的（pointerdown 落在 .mini-bar 内，含 关闭 ✕），
-     就不抢 —— 否则点关闭会被提前展开掉。延时 160ms 让按钮的 click 先走完。 */
+  /* v0.7.58 / v0.7.62：收起成小条后「点任务栏一步还原」的实验行为。
+     ★ v0.7.62 默认**关闭**（autoExpandOnFocus=false，不挂任何 focus/visibilitychange 监听）：
+       插件窗口在宿主 manifest 里是 modal:false、无 parent 的独立顶层窗口，Windows 在主程序最小化、
+       切窗、任务栏切换甚至完全无操作时都可能把 focus 递给这枚 360×32 的小条；
+       v0.7.58 只要「拿到 focus / 重新可见」就 expand()，于是小条会自己弹回收起前的最大化窗口。
+       现在默认改为：点小条任意处一步展开（App.tsx 的 .mini-bar onClick），不再被系统焦点牵着走。
+       若用户在设置里显式开启 taskbarAutoExpand，才恢复监听，并加严守卫：
+       必须经历过真实 blur→focus、回调时窗口确实可见且有焦点、且最近 900ms 没戳过小条本身。 */
   useEffect(() => {
-    if (!collapsed) return
+    if (!autoExpandOnFocus || !collapsed) return
     let timer = 0
+    let hadBlur = false
     const onPointerDown = (ev: Event) => {
       const t = ev.target
       if (t instanceof Element && t.closest('.mini-bar')) miniPointerRef.current = Date.now()
     }
+    const onBlur = () => {
+      hadBlur = true
+    }
     const tryExpand = () => {
-      if (!collapsedRef.current) return
+      if (!collapsedRef.current || !hadBlur) return
+      hadBlur = false
       window.clearTimeout(timer)
       timer = window.setTimeout(() => {
         if (!collapsedRef.current) return
+        if (document.hidden || !document.hasFocus()) return
         if (Date.now() - miniPointerRef.current < 900) return
         void expand()
       }, 160)
@@ -363,15 +373,17 @@ export function useWindowStage(notify: (msg: string) => void): WindowStageApi {
       if (!document.hidden) tryExpand()
     }
     document.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('blur', onBlur)
     window.addEventListener('focus', tryExpand)
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
       window.clearTimeout(timer)
       document.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('blur', onBlur)
       window.removeEventListener('focus', tryExpand)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [collapsed, expand])
+  }, [autoExpandOnFocus, collapsed, expand])
 
   const closeWindow = useCallback(() => {
     if (boundsReadyRef.current && !collapsedRef.current) {

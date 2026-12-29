@@ -9750,7 +9750,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     JSON.stringify(pu67),
   )
 
-  /* 67f–67i 收起成小条后，点任务栏把窗口叫回前台 = 一步自动展开（含保护：点小条自身不自动展开） */
+  /* 67f–67j v0.7.62：默认不再「一拿到 focus/visibilitychange 就自动展开」（主程序最小化/后台激活会误弹最大化）；
+     改为点小条主体或「展开」按钮一步还原，点「关闭 ✕」不展开。 */
   const collapse67 = page.locator('.topbar-right .win-group [aria-label="收起"]')
   const hasCollapse67 = (await collapse67.count()) === 1
   if (hasCollapse67) {
@@ -9758,27 +9759,46 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     await collapse67.click()
     await wait(450)
     const miniShown67 = (await page.locator('.mini-bar').count()) === 1
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('blur'))
+      window.dispatchEvent(new Event('focus'))
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
     await wait(420)
     ok(
-      '67f 收起成小条后，点任务栏把插件叫回前台（窗口 focus）→ 自动展开回主界面（一步还原，不用再点「展开」）',
-      miniShown67 && (await page.locator('.mini-bar').count()) === 0 && (await page.locator('.topbar').count()) === 1,
+      '67f v0.7.62 回归：收起小条后收到 focus/visibilitychange（主程序最小化、后台激活）→ 仍保持小条，不再自己弹成最大化',
+      miniShown67 && (await page.locator('.mini-bar').count()) === 1 && (await page.locator('.topbar').count()) === 0,
       `mini=${miniShown67} -> left=${await page.locator('.mini-bar').count()}`,
+    )
+    await page.locator('.mini-restore').click()
+    await wait(400)
+    ok(
+      '67g 点小条主体（图标/标题）一步展开回主界面',
+      (await page.locator('.mini-bar').count()) === 0 && (await page.locator('.topbar').count()) === 1,
+      `left=${await page.locator('.mini-bar').count()}`,
     )
     await collapse67.click()
     await wait(450)
     const miniShown67b = (await page.locator('.mini-bar').count()) === 1
-    await page.locator('.mini-bar').dispatchEvent('pointerdown')
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-    await wait(420)
-    ok(
-      '67g 若这次聚焦来自点小条自己（pointerdown 落在 .mini-bar 内）→ 不自动展开（保护「关闭 ✕」不被抢先展开掉）',
-      miniShown67b && (await page.locator('.mini-bar').count()) === 1,
-      `mini=${miniShown67b} -> left=${await page.locator('.mini-bar').count()}`,
-    )
     await page.locator('.mini-bar button', { hasText: '展开' }).click()
     await wait(400)
-    ok('67h 点小条「展开」照旧能还原回主界面', (await page.locator('.mini-bar').count()) === 0 && (await page.locator('.topbar').count()) === 1, String(await page.locator('.mini-bar').count()))
+    ok('67h 点小条「展开」按钮照旧能还原回主界面', miniShown67b && (await page.locator('.mini-bar').count()) === 0 && (await page.locator('.topbar').count()) === 1, `mini=${miniShown67b} -> left=${await page.locator('.mini-bar').count()}`)
+    await collapse67.click()
+    await wait(450)
+    const closeBefore67i = await page.evaluate(() => window.__calls.close)
+    await page.locator('.mini-bar .mini-close').dispatchEvent('pointerdown')
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('blur'))
+      window.dispatchEvent(new Event('focus'))
+    })
+    await wait(420)
+    ok(
+      '67i 点「关闭 ✕」带来的 focus 不会把小条抢先展开（点关闭前小条仍在、close 调用未增）',
+      (await page.locator('.mini-bar').count()) === 1 && (await page.evaluate(() => window.__calls.close)) === closeBefore67i,
+      `mini=${await page.locator('.mini-bar').count()} close=${await page.evaluate(() => window.__calls.close)}/${closeBefore67i}`,
+    )
+    await page.locator('.mini-restore').click()
+    await wait(400)
   } else {
     ok('67f 找到顶栏「收起」按钮', false, '未找到 .win-group [aria-label="收起"]')
   }
@@ -10098,6 +10118,62 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     for (const k of ['picklists', 'saved-filter', 'saved-scope', 'settings']) localStorage.removeItem('__pc_store__:' + k)
   })
   await wait(150)
+
+  /* 70. v0.7.62：默认禁用「focus 自动展开」，避免主程序最小化 / 点任务栏其他工具 / 无操作时小条自己弹成最大化 */
+  console.log('\n== 70. v0.7.62（收起小条不被系统焦点误弹最大化） ==')
+  const def70 = await page.evaluate(() => {
+    try { return JSON.parse(String(window.__readKey('settings') || '{}')) } catch { return {} }
+  })
+  ok('70a 默认 settings.taskbarAutoExpand 为关（老存档/新存档都不会自动展开；未写盘时按默认 false 处理）', def70.taskbarAutoExpand !== true, JSON.stringify(def70.taskbarAutoExpand))
+  await page.locator('.topbar-right [aria-label="设置"]').click()
+  await page.waitForSelector('.diag.settings', { timeout: 5000 })
+  await wait(250)
+  const ui70 = await page.evaluate(() => {
+    const inp = document.querySelector('[data-taskbar-auto-expand-input]')
+    const sec = document.querySelector('.set-taskbar-auto-expand')
+    return { checked: inp ? inp.checked : null, tip: sec && sec.querySelector('.set-tip') ? sec.querySelector('.set-tip').innerText : '' }
+  })
+  ok('70b 设置里「允许窗口一拿到焦点就自动展开」默认未勾，说明写明主程序最小化/切窗会误触发', ui70.checked === false && /主程序最小化/.test(ui70.tip) && /误触发/.test(ui70.tip), JSON.stringify(ui70))
+  await page.locator('[data-taskbar-auto-expand-input]').check()
+  await wait(400)
+  const on70 = await page.evaluate(() => {
+    try { return JSON.parse(String(window.__readKey('settings') || '{}')) } catch { return {} }
+  })
+  ok('70c 勾选后落盘 settings.taskbarAutoExpand = true（实验行为可显式开启）', on70.taskbarAutoExpand === true, JSON.stringify(on70.taskbarAutoExpand))
+  await page.locator('.diag.settings').getByRole('button', { name: '关闭' }).click()
+  await wait(300)
+  await page.locator('.topbar-right .win-group [aria-label="收起"]').click()
+  await wait(450)
+  const mini70 = (await page.locator('.mini-bar').count()) === 1
+  await page.evaluate(() => {
+    document.hasFocus = () => true
+    window.dispatchEvent(new Event('blur'))
+    window.dispatchEvent(new Event('focus'))
+  })
+  await wait(420)
+  ok('70d 显式开启实验开关后，真实 blur→focus 仍会自动展开（原 v0.7.58 行为保留为可选）', mini70 && (await page.locator('.mini-bar').count()) === 0, `mini=${mini70} -> left=${await page.locator('.mini-bar').count()}`)
+  await page.locator('.topbar-right [aria-label="设置"]').click()
+  await page.waitForSelector('.diag.settings', { timeout: 5000 })
+  await wait(250)
+  await page.locator('[data-taskbar-auto-expand-input]').uncheck()
+  await wait(400)
+  const off70 = await page.evaluate(() => {
+    try { return JSON.parse(String(window.__readKey('settings') || '{}')) } catch { return {} }
+  })
+  ok('70e 取消勾选 → 落盘 false', off70.taskbarAutoExpand === false, JSON.stringify(off70.taskbarAutoExpand))
+  await page.locator('.diag.settings').getByRole('button', { name: '关闭' }).click()
+  await wait(300)
+  await page.locator('.topbar-right .win-group [aria-label="收起"]').click()
+  await wait(450)
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('blur'))
+    window.dispatchEvent(new Event('focus'))
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await wait(420)
+  ok('70f 关掉开关后，连发 blur/focus/visibilitychange（主程序最小化、点任务栏其他工具、后台激活）→ 小条纹丝不动', (await page.locator('.mini-bar').count()) === 1 && (await page.locator('.topbar').count()) === 0, `mini=${await page.locator('.mini-bar').count()}`)
+  await page.locator('.mini-restore').click()
+  await wait(400)
 
   /* 收尾 */
   await page.evaluate(() => {
