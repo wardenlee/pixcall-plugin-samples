@@ -11147,15 +11147,24 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     checked: [...document.querySelectorAll('.folder-row-wrap.on')].map((x) => x.getAttribute('data-folder-id')).sort(),
     cell0: (document.querySelectorAll('.grid-cell')[0] || {}).getAttribute('data-entry-id'),
     cells: document.querySelectorAll('.grid-cell').length,
-    // v0.7.66：定位样式须与「已勾选」浅紫底区分开（定位＝暖底 rgb(255,247,230) + 橙色内框；勾选＝浅紫底 rgb(233,231,253)）
+    // v0.7.70：定位样式与 UI 统一为紫色系（紫边 + 浅紫底 + 32px 紫→透明渐变 + 紫色加粗字 + ◎ 紫标）；
+    // 勾选只有浅紫底 + 紫字（无紫框、无渐变）—— 两者靠紫框/渐变/◎ 区分
     locBg: (() => { const el = document.querySelector('.folder-row-wrap.is-located .folder-row'); return el ? getComputedStyle(el).backgroundColor : '' })(),
     locShadow: (() => { const el = document.querySelector('.folder-row-wrap.is-located .folder-row'); return el ? String(getComputedStyle(el).boxShadow) : '' })(),
+    locNameColor: (() => { const el = document.querySelector('.folder-row-wrap.is-located .folder-name'); return el ? getComputedStyle(el).color : '' })(),
+    locNameWeight: (() => { const el = document.querySelector('.folder-row-wrap.is-located .folder-name'); return el ? getComputedStyle(el).fontWeight : '' })(),
+    locDotColor: (() => { const el = document.querySelector('.folder-row-wrap.is-located .folder-loc'); return el ? getComputedStyle(el).color : '' })(),
+    locBeforeContent: (() => { const el = document.querySelector('.folder-row-wrap.is-located'); return el ? String(getComputedStyle(el, '::before').content) : '' })(),
     onBg: (() => { const el = document.querySelector('.folder-row-wrap[data-folder-id="f2"].on .folder-row'); return el ? getComputedStyle(el).backgroundColor : '' })(),
+    onShadow: (() => { const el = document.querySelector('.folder-row-wrap[data-folder-id="f2"].on .folder-row'); return el ? String(getComputedStyle(el).boxShadow) : '' })(),
   }))
   ok(
-    '75g 范围=多选(f1a+f2)，f1 先收起（f1a 行不在 DOM）→ 选中 f1a 的图：左侧自动展开 f1 出现 f1a 行并定位它（is-located + ◎）；定位=暖底 rgb(255,247,230)+橙框，与勾选浅紫底 rgb(233,231,253) 明显不同；勾选仍只有 f1a/f2',
+    '75g 范围=多选(f1a+f2)，f1 先收起（f1a 行不在 DOM）→ 选中 f1a 的图：左侧自动展开 f1 出现 f1a 行并定位它（is-located + ◎）；定位=紫色系：浅紫底 rgb(233,231,253) + 紫框 rgb(110,93,246) 2px + 32px 紫→透明渐变 + 紫色加粗字 rgb(74,55,201)/700 + 紫 ◎；纯勾选行只有浅紫底无框无渐变（仍可区分）；勾选仍只有 f1a/f2',
     collapsed75g === false && loc75g1.cells === 200 && loc75g1.cell0 === '651000000000000300' && loc75g1.rowF1a && loc75g1.loc.length === 1 && loc75g1.loc[0] === 'f1a' && loc75g1.dots === 1 && JSON.stringify(loc75g1.checked) === JSON.stringify(['f1a', 'f2']) &&
-      loc75g1.locBg === 'rgb(255, 247, 230)' && /rgb\(240, 160, 32\)/.test(loc75g1.locShadow) && loc75g1.onBg === 'rgb(233, 231, 253)',
+      loc75g1.locBg === 'rgb(233, 231, 253)' &&
+      /rgb\(110, 93, 246\) 0px 0px 0px 2px inset/.test(loc75g1.locShadow) && /rgba\(110, 93, 246, 0\.6\) 0px 0px 32px 2px inset/.test(loc75g1.locShadow) &&
+      loc75g1.locNameColor === 'rgb(74, 55, 201)' && loc75g1.locNameWeight === '700' && loc75g1.locDotColor === 'rgb(110, 93, 246)' && loc75g1.locBeforeContent === 'none' &&
+      loc75g1.onBg === 'rgb(233, 231, 253)' && loc75g1.onShadow === 'none',
     JSON.stringify({ collapsed75g, loc75g1 }),
   )
   await page.locator('.grid-cell').nth(125).click()

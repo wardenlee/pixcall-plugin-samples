@@ -4492,48 +4492,45 @@ body {
   background: #e9e7fd;
 }
 
-/* ══ v0.7.66：看图时自动定位「图片所在文件夹」（左侧范围面板）
-   与「已勾选」区分：勾选＝浅紫底（.folder-row-wrap.on）；定位＝左侧橙条 + 橙色内框 + ◎ 小标记 + 深棕字。
-   两者同时成立时（定位到的夹正好也被勾选）仍以橙色定位样式显示，勾选状态看复选框与紫字提示。 ══ */
+/* ══ v0.7.70（用户 2026-12-31 要求：与 UI 统一为同样的紫色）：
+   看图时自动定位「图片所在文件夹」（左侧范围面板）——
+   紫色边（2px 内框 #6e5df6）+ 浅紫色底（#e9e7fd）+ 32px 紫色→透明渐变过渡区（与文件夹卡片/网格选中态同款 inset 渐变）
+   + 紫色加粗字体（#4a37c9 / 700）+ ◎ 紫标。
+   与「已勾选」区分：勾选只有浅紫底 + 紫字（无紫框、无渐变、无 ◎）；定位 = 紫框 + 32px 渐变 + ◎ + 加粗。 ══ */
 .folder-row-wrap.is-located {
   position: relative;
-}
-.folder-row-wrap.is-located::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 3px;
-  bottom: 3px;
-  width: 3px;
-  border-radius: 2px;
-  background: #f0a020;
-  z-index: 2;
 }
 .folder-row-wrap.is-located .folder-row,
 .folder-row-wrap.is-located.on .folder-row,
 .folder-row-wrap.is-root-fixed.is-located .folder-row,
 .folder-row-wrap.is-root-fixed.is-located.on .folder-row {
-  background: #fff7e6;
-  box-shadow: inset 0 0 0 1.5px #f0a020;
+  background: #e9e7fd;
+  box-shadow:
+    inset 0 0 0 2px #6e5df6,
+    inset 0 0 32px 2px rgba(110, 93, 246, 0.6),
+    inset 0 0 10px 0 rgba(110, 93, 246, 0.35);
   border-radius: 6px;
-  color: #7a4c00;
+  color: #4a37c9;
 }
 .folder-row-wrap.is-located .folder-name {
+  color: #4a37c9;
   font-weight: 700;
 }
-.folder-row-wrap.is-located .folder-hit {
-  color: #7a4c00;
+.folder-row-wrap.is-located .folder-hit,
+.folder-row-wrap.is-located .folder-count {
+  color: #4a37c9;
 }
+/* 定位到的夹正好也被勾选 / 库根行（sticky）时：仍保持定位样式（浅紫底 + 紫框 + 渐变） */
 .folder-row-wrap.is-root-fixed.is-located,
 .folder-row-wrap.is-root-fixed.on.is-located {
-  background: #fff7e6;
+  background: #e9e7fd;
 }
 .folder-loc {
   flex: 0 0 auto;
   margin-right: 2px;
   font-size: 10px;
   line-height: 1;
-  color: #e08a00;
+  color: #6e5df6;
 }
 
 /* ══════════ v0.7.67：文件夹拖拽移动（树行 / 卡片 → 树行 / 卡片 / 空白处=库根） ══════════ */
