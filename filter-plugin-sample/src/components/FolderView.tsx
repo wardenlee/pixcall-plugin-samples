@@ -71,6 +71,10 @@ export const FolderView = memo(function FolderView({
   onClearFolderSelect,
   pickIds = [],
   trashedIds = [],
+  cutIds = [],
+  rootFolderId = null,
+  dropTargetFolderId = null,
+  onEntryDragStart,
 }: {
   /** 当前命中的全部结果 */
   entries: MediaEntry[]
@@ -102,6 +106,14 @@ export const FolderView = memo(function FolderView({
   pickIds?: string[]
   /** 已移入回收站还没刷新的 id（v0.7.3）：透传给夹内网格，让它们变灰 */
   trashedIds?: string[]
+  /** v0.7.63：已剪切（待粘贴）的 id → 夹内网格半透明标记 */
+  cutIds?: string[]
+  /** v0.7.63：库根文件夹 id（唯一顶层夹）；把拖到「库根散图」卡片（b.id === ''）的落点换算成这个 id */
+  rootFolderId?: string | null
+  /** v0.7.63：当前拖拽悬停命中的目标夹 id → 卡片高亮 + data-drop-folder 供 App 用 elementFromPoint 判定 */
+  dropTargetFolderId?: string | null
+  /** v0.7.63：夹内网格开始拖拽图片（透传 App） */
+  onEntryDragStart?: (ids: string[]) => void
 }) {
   const buckets = useMemo(() => {
     let bs = groupByFolder(entries, tree)
@@ -159,8 +171,10 @@ export const FolderView = memo(function FolderView({
           selectedIds={selectedIds}
           pickIds={pickIds}
           trashedIds={trashedIds}
+          cutIds={cutIds}
           onSelect={onSelect}
           onContextMenu={onContextMenu}
+          onEntryDragStart={onEntryDragStart}
         />
       </div>
     )
@@ -205,12 +219,16 @@ export const FolderView = memo(function FolderView({
           const picked = selSet.has(b.id)
           const inPickAll = b.entries.length > 0 && b.entries.every((e) => pickSet.has(e.id))
           const inPickSome = !inPickAll && b.entries.some((e) => pickSet.has(e.id))
+          /* v0.7.63：拖拽落点 —— 卡片本身是文件夹；b.id === ''（库根散图）换算成库根夹 id */
+          const dropId = b.id || rootFolderId || ''
+          const isDropTarget = Boolean(dropId) && dropTargetFolderId === dropId
           return (
             <button
               type="button"
               key={b.id || '__root__'}
-              className={`folder-card${picked ? ' is-selected' : ''}`}
+              className={`folder-card${picked ? ' is-selected' : ''}${isDropTarget ? ' is-drop-target' : ''}`}
               data-folder-id={b.id}
+              data-drop-folder={dropId || undefined}
               aria-pressed={picked}
               title={`${b.path} · ${b.entries.length} 张\n${hint}；Ctrl+单击加减选、Shift+单击范围选（只选不进夹）`}
               onClick={(ev) => {

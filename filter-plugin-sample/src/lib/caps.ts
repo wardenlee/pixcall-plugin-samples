@@ -119,28 +119,32 @@ export function pathToFileUrl(p: string): string {
 }
 
 /**
- * v0.7.61：定位随插件部署的 open-with.vbs 启动器 URL。
+ * v0.7.61 / v0.7.63：定位随插件部署的 .vbs 启动器 URL（open-with.vbs / copy-files.vbs）。
  *
  * 插件页面自己就是一个 file:// URL（宿主用 file://.../index.prod.html 加载），
- * 所以把最后的文件名换成 open-with.vbs 就得到启动器地址；e2e 里页面挂在 http 上也能算出来。
- * 两种情况下返回 null（调用方退回 shell.openExternal + file URL）：
+ * 所以把最后的文件名换成启动器文件名就得到启动器地址；e2e 里页面挂在 http 上也能算出来。
+ * 两种情况下返回 null（调用方退回旧办法）：
  *   · 不是插件页面（vite dev / 没有 location）—— dev 下没有 .vbs 可执行；
  *   · 启动器路径含非 ASCII（例如 Windows 用户名是中文）—— file:// 里会被百分号编码，ShellExecute 找不到。
  */
-function externalLauncherUrl(): string | null {
+function launcherUrl(file: string): string | null {
   try {
     const href = typeof location !== 'undefined' ? location.href : ''
     if (!href) return null
     const page = new URL(href)
     const isPluginPage = page.protocol === 'file:' || /index\.prod\.html$/i.test(page.pathname)
     if (!isPluginPage) return null
-    const u = new URL('open-with.vbs', page.href)
+    const u = new URL(file, page.href)
     const decoded = decodeURIComponent(u.pathname)
     if (/[^\x20-\x7E]/.test(decoded)) return null
     return u.href
   } catch {
     return null
   }
+}
+
+function externalLauncherUrl(): string | null {
+  return launcherUrl('open-with.vbs')
 }
 
 /**
@@ -169,6 +173,62 @@ export async function openEntryWithDefault(id: string, externalApp = ''): Promis
   // 兜底：没有启动器（dev / 安装路径含中文）→ 老办法，只能开纯 ASCII 路径
   await pixcall.shell.openExternal(pathToFileUrl(safePath))
   return p
+}
+
+/**
+ * v0.7.63：把选中的库内文件以「Windows 文件列表（CF_HDROP）」写进系统剪贴板
+ * （Ctrl+C / Ctrl+拖 用；粘到资源管理器或其他软件里就是这些文件）。
+ *
+ * 宿主插件 API 只有 clipboard.copyText / copyImage，没有「写文件列表」的接口，
+ * 所以走和 open-with.vbs 同一套绕行：先 copyText 把绝对路径按行放进剪贴板 →
+ * shell.openExternal 执行插件目录下的 copy-files.vbs → VBS 写临时 Unicode 列表 →
+ * 隐藏 PowerShell 跑 Set-Clipboard -Path 换成标准文件列表（OS 层实测通过，中文路径完整）。
+ * 返回实际写入的文件数（拿不到绝对路径的条目会被跳过）。
+ */
+export async function copyEntryFilesToClipboard(ids: string[]): Promise<number> {
+  const paths: string[] = []
+  for (const id of ids) {
+    const p = await entryPath(id)
+    if (p) paths.push(p.replace(/[\r\n]/g, ''))
+  }
+  if (paths.length === 0) throw new Error('宿主没给出这些条目的绝对路径')
+  const launcher = launcherUrl('copy-files.vbs')
+  if (!launcher) throw new Error('启动器 copy-files.vbs 不可用（插件目录路径含非 ASCII？）')
+  await pixcall.clipboard.copyText(paths.join('\n'))
+  await pixcall.shell.openExternal(launcher)
+  return paths.length
+}
+
+/** 移动结果：ok = 宿主接受；failed = 抛错的那几条（逐条记原因，不整批回滚） */
+export interface MoveOutcome {
+  ok: string[]
+  failed: { id: string; reason: string }[]
+}
+
+/**
+ * v0.7.63：把条目移到目标文件夹（库内移动；parentId 传文件夹 id，库根用根夹 id）。
+ * 宿主没有批量接口，N 张 = N 次 `entries.update({ id, parentId })`（插件 SDK 的 UpdateEntryInput.parentId）。
+ * 真机探针 2026-12-31：单张 0.4 秒左右生效；逐条容错，失败的不整批回滚。
+ */
+export async function moveEntriesToFolder(
+  ids: string[],
+  parentId: string,
+  onProgress?: (done: number, total: number) => void,
+): Promise<MoveOutcome> {
+  const ok: string[] = []
+  const failed: { id: string; reason: string }[] = []
+  for (const id of ids) {
+    try {
+      await pixcall.entries.update({ id, parentId })
+      ok.push(id)
+    } catch (e) {
+      failed.push({ id, reason: String((e as Error)?.message ?? e).slice(0, 120) })
+    }
+    const done = ok.length + failed.length
+    // 大批量时每 10 条报一次进度（每条都 setState 会让 React 重渲染几百次）
+    if (done % 10 === 0 || done === ids.length) onProgress?.(done, ids.length)
+  }
+  return { ok, failed }
 }
 
 /** 删除结果：ok = 宿主接受（`moveToTrash` 正常返回）；failed = 抛错的那些（逐条记原因，不再一条失败整批报废） */

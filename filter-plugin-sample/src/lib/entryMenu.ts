@@ -219,6 +219,10 @@ export function buildEntryMenu(ctx: EntryMenuCtx): MenuSpec[] {
     { id: 'openDefault', label: '用外部程序打开' },
     { id: 'copyPath', label: '复制路径' },
     { id: 'copyImage', label: many ? '复制图片（只复制第 1 张）' : '复制图片到剪贴板' },
+    /* v0.7.63：把选中的文件以「Windows 文件列表」写进系统剪贴板（粘到资源管理器/其他软件）；
+       剪切 = 记进插件内部剪贴板，再 Ctrl+V / 右键文件夹「粘贴」= 库内移动到目标文件夹 */
+    { id: 'copyFiles', label: many ? `复制 ${n} 个文件到剪贴板` : '复制文件到剪贴板', accelerator: 'Ctrl+C' },
+    { id: 'cutFiles', label: many ? `剪切 ${n} 张（待粘贴）` : '剪切（待粘贴）', accelerator: 'Ctrl+X' },
     { id: 'sep-1', type: 'separator' },
     // v0.7.15：加上 M（用户要求）。accelerator 在这里**只是显示** —— 宿主菜单不注册也不触发，
     // 真正让 M 生效的是 App 里那条窗口内 keydown（和 Q / T / Delete 同一套路）。
@@ -390,6 +394,10 @@ export interface FolderMenuCtx {
   trashedCount: number
   /** 当前范围是否正好卡在这个夹、以及是哪种模式（勾选态，v0.7.6 / v0.7.17） */
   focusMode: 'filter' | 'all' | null
+  /** v0.7.63：内部剪贴板里待移动的张数（>0 才出现「粘贴到此文件夹」） */
+  cutCount?: number
+  /** v0.7.63：这张卡能不能当粘贴目标（库根散图卡也能 → 根夹） */
+  canPaste?: boolean
 }
 
 /**
@@ -416,6 +424,16 @@ export function buildFolderMenu(ctx: FolderMenuCtx): MenuSpec[] {
     },
     { id: 'folder.reveal', label: many ? '在资源管理器中显示（当前右键的这个）' : '在资源管理器中显示文件夹', enabled: ctx.hasId },
     { id: 'folder.copyPath', label: many ? `复制这 ${ctx.folderCount} 个文件夹的路径` : '复制文件夹路径', enabled: ctx.hasId },
+    /* v0.7.63：把剪切的文件移动到这个文件夹（多选文件夹时只作用于右键的那个） */
+    ...((ctx.cutCount ?? 0) > 0
+      ? [
+          {
+            id: 'folder.paste',
+            label: `粘贴（移动 ${ctx.cutCount} 张）到「${ctx.name}」`,
+            enabled: ctx.canPaste !== false,
+          } as MenuSpec,
+        ]
+      : []),
     { id: 'sep-1', type: 'separator' },
 
     // ② 夹内文件：以「文件夹里的图」为单位

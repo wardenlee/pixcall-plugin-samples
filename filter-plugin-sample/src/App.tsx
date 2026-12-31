@@ -61,7 +61,7 @@ import {
   type PickListDef,
   type PickStore,
 } from './lib/pickLists'
-import { ImageGrid, ImageViewer, type GridSize, type SelectMode } from './components/ImageViews'
+import { ImageGrid, ImageViewer, ENTRY_DRAG_MIME, type GridSize, type SelectMode } from './components/ImageViews'
 import { ComparePicker, CompareView } from './components/CompareView'
 import { resolveCompareSource, stepCompareId } from './lib/compareNav'
 import { formatTagClipboard, parseTagClipboard } from './lib/tagClipboard'
@@ -116,9 +116,11 @@ import {
   bumpRecentBoard,
   readTrashState,
   copyImageToClipboard,
+  copyEntryFilesToClipboard,
   copyText,
   createBoard,
   entryPath,
+  moveEntriesToFolder,
   openEntryWithDefault,
   listBoards,
   loadProbeResults,
@@ -307,6 +309,14 @@ export default function App() {
   const [viewerIdx, setViewerIdx] = useState<number | null>(null)
   /** 当前选中的条目（v0.5.0 起不限张数；对比只取前 4 张） */
   const [selection, setSelection] = useState<string[]>([])
+  /** v0.7.63：内部剪贴板 = 按 Ctrl+X 剪切的条目（待 Ctrl+V / 右键「粘贴」时库内移动到目标文件夹） */
+  const [cutIds, setCutIds] = useState<string[]>([])
+  /** v0.7.63：正在拖拽的条目 id（拖拽期间非 null）；拖动提示与落点高亮用 */
+  const [dragIds, setDragIds] = useState<string[] | null>(null)
+  /** v0.7.63：拖拽悬停命中的目标文件夹 id（null = 不在落点上 / 正按着 Ctrl 走剪贴板模式） */
+  const [dragTarget, setDragTarget] = useState<string | null>(null)
+  /** v0.7.63：拖拽时是否按着 Ctrl（= 松开写系统剪贴板，不移动） */
+  const [dragCopy, setDragCopy] = useState(false)
   const [compareOpen, setCompareOpen] = useState<string[] | null>(null)
   /** v0.7.51：对比里「当前格」下标（null = 未点选；点某格后可滚轮/缩略图切换它的图） */
   const [compareActive, setCompareActive] = useState<number | null>(null)
@@ -598,6 +608,28 @@ export default function App() {
   /* v0.7.43：文件排序叠加（用户确认：1 乙 网格+文件夹卡片；2 乙 仅非「主程序」；3 甲 整体倒序；4 根散图最后）
      —— 只在选了 手动/最近/名称/数量 时生效；「主程序」返回 null = 原有文件顺序不变 */
   const folderRank = useMemo(() => (folderSort.key === 'host' ? null : folderOrderMap(tree)), [folderSort.key, tree])
+
+  /* v0.7.63：库根文件夹 id（唯一顶层文件夹 —— 与范围面板「库根行」同一口径）。
+     用于把「拖到空白 / 库根行 / 库根散图卡」的落点换算成真实文件夹 id（移动时 parentId 要用）。 */
+  const rootFolderId = useMemo(() => {
+    const top = tree.children.get('') ?? []
+    return top.length === 1 ? top[0].id : null
+  }, [tree])
+  /** 文件夹 id → 展示名（库根固定叫「库根」；查不到退回 id） */
+  const folderDisplayName = useCallback(
+    (id: string): string => {
+      if (rootFolderId && id === rootFolderId) return '库根'
+      return folders.find((f) => f.id === id)?.name ?? id
+    },
+    [folders, rootFolderId],
+  )
+  /** v0.7.63：cutIds 的同步镜像（document 级 drop/keydown 回调里读它，避免闭包过期） */
+  const cutIdsRef = useRef<string[]>([])
+  useEffect(() => {
+    cutIdsRef.current = cutIds
+  }, [cutIds])
+  /** v0.7.63：正在拖的条目 id 镜像（document 级 dragover/drop 回调里读它，避免闭包过期） */
+  const dragIdsRef = useRef<string[] | null>(null)
 
   const scoped = useMemo(() => filterByScope(fullData, scope, tree), [fullData, scope, tree])
 
@@ -1173,6 +1205,241 @@ export default function App() {
     setFolderSel(ids)
     folderAnchorRef.current = ids[0] ?? null
   }, [folderBuckets])
+
+  /* ══════════════ v0.7.63：拖拽 / 复制 / 剪切 / 粘贴（库内整理） ══════════════
+     用户 2026-12-31 确认的范围：
+       · 拖拽源 = 图片卡（看图网格 / 进入文件夹后的网格 / 挑选单）；文件夹卡与左侧树行只当落点
+       · 拖拽默认 = 库内移动（宿主 entries.update parentId）；按住 Ctrl 拖 = 把这批文件写进系统剪贴板
+       · Ctrl+C = 写系统剪贴板（文件列表）；Ctrl+X = 标记剪切；Ctrl+V = 移动到目标文件夹
+       · 落点 = 文件夹卡 / 左侧树行（含库根行）/ 网格或文件夹视图空白（= 库根）
+       · 粘贴目标 = 文件夹视图选中的单个夹 / 已进入的夹 / 右键指定的夹或树行 */
+
+  /** 移动后同步本地数据（视图立刻反映）；顺手刷新文件夹总数 + 把扫描缓存写回 */
+  const applyMovedLocal = useCallback(
+    (ids: string[], targetId: string) => {
+      const set = new Set(ids)
+      const next = fullData.map((e) => (set.has(e.id) ? { ...e, parentId: targetId } : e))
+      setFullData(next)
+      setSelection((prev) => prev.filter((x) => !set.has(x)))
+      setCutIds((prev) => prev.filter((x) => !set.has(x)))
+      void listFolders().then((list) => setFolders(list)).catch(() => {})
+      void saveScan(next, libPath).catch(() => {})
+    },
+    [fullData, libPath],
+  )
+
+  /** 把一批条目移动到 targetId（库根用 rootFolderId）；>50 张先确认；逐条容错；进度写到全局 progress */
+  const moveEntriesTo = useCallback(
+    async (ids: string[], targetId: string) => {
+      if (ids.length === 0 || !targetId) return
+      const targetName = folderDisplayName(targetId)
+      if (ids.length > 50) {
+        try {
+          const res = await pixcall.window.showMessageBox({
+            type: 'question',
+            title: '移动到文件夹',
+            message: `把 ${ids.length} 张图移动到「${targetName}」？`,
+            detail: '移动只改库里文件所属的文件夹，不改文件内容与文件名。',
+            buttons: ['移动', '取消'],
+            defaultId: 0,
+            cancelId: 1,
+            noLink: true,
+          })
+          if (!res || res.response !== 0) return
+        } catch {
+          /* 弹不出确认框就照常执行（不拦功能） */
+        }
+      }
+      setBusy(true)
+      setProgress(`正在移动 ${ids.length} 张 → 「${targetName}」…`)
+      try {
+        const out = await moveEntriesToFolder(ids, targetId, (done, total) => {
+          setProgress(`正在移动… ${done}/${total} → 「${targetName}」`)
+        })
+        setProgress('')
+        if (out.ok.length > 0) applyMovedLocal(out.ok, targetId)
+        if (out.failed.length > 0) {
+          notify(
+            out.ok.length > 0
+              ? `已移动 ${out.ok.length} 张到「${targetName}」，${out.failed.length} 张失败（${out.failed[0].reason}）`
+              : `移动失败：${out.failed[0].reason}`,
+          )
+        } else {
+          notify(`已移动 ${out.ok.length} 张 → 「${targetName}」`)
+        }
+      } catch (e) {
+        setProgress('')
+        notify(`移动失败：${String((e as Error)?.message ?? e).slice(0, 140)}`)
+      } finally {
+        setBusy(false)
+      }
+    },
+    [applyMovedLocal, folderDisplayName, notify],
+  )
+
+  /** 把选中的文件以 Windows「文件列表」写进系统剪贴板（可粘到资源管理器 / 其他软件） */
+  const copyEntriesToClipboard = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return
+      try {
+        const n = await copyEntryFilesToClipboard(ids)
+        notify(`已复制 ${n} 个文件到剪贴板 —— 可粘贴到资源管理器或其他软件`)
+      } catch (e) {
+        notify(`复制文件失败：${String((e as Error)?.message ?? e).slice(0, 140)}`)
+      }
+    },
+    [notify],
+  )
+
+  /** 剪切（记为内部剪贴板，等 Ctrl+V / 右键「粘贴」时移动） */
+  const cutEntries = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return
+      setCutIds(ids)
+      notify(`已剪切 ${ids.length} 张 —— 到目标文件夹按 Ctrl+V 粘贴移动（Esc 取消）`)
+    },
+    [notify],
+  )
+
+  /** Ctrl+V 的「当前目标文件夹」：文件夹视图里进入的夹 > 文件夹主视图选中的唯一卡片 */
+  const resolvePasteTarget = useCallback((): { id: string; name: string } | null => {
+    if (view === 'folders' && folderId !== null) {
+      const id = folderId || rootFolderId || ''
+      return id ? { id, name: folderDisplayName(id) } : null
+    }
+    if (folderMainView && folderSel.length === 1) {
+      const id = folderSel[0] || rootFolderId || ''
+      return id ? { id, name: folderDisplayName(id) } : null
+    }
+    return null
+  }, [view, folderId, rootFolderId, folderMainView, folderSel, folderDisplayName])
+
+  const pasteCutTo = useCallback(
+    async (targetId: string) => {
+      const ids = cutIdsRef.current
+      if (ids.length === 0) {
+        notify('剪贴板里没有剪切的文件 —— 先选中图片按 Ctrl+X')
+        return
+      }
+      if (!targetId) {
+        notify('没有可用的目标文件夹')
+        return
+      }
+      await moveEntriesTo(ids, targetId)
+    },
+    [moveEntriesTo, notify],
+  )
+
+  const pasteCutAuto = useCallback(async () => {
+    const t = resolvePasteTarget()
+    if (!t) {
+      notify('先在文件夹视图选中一个目标文件夹（或右键文件夹卡片 / 左侧文件夹行 → 粘贴），再按 Ctrl+V')
+      return
+    }
+    await pasteCutTo(t.id)
+  }, [resolvePasteTarget, pasteCutTo, notify])
+
+  /** v0.7.63：左侧范围面板的文件夹行右键 → 粘贴（移动）到该文件夹 */
+  const onScopeRowMenu = useCallback(
+    async (ev: ReactMouseEvent, id: string, name: string) => {
+      void ev
+      const n = cutIdsRef.current.length
+      const pick = await showMenu([
+        {
+          id: 'row.paste',
+          label: n > 0 ? `粘贴（移动 ${n} 张）到「${name}」` : '粘贴（没有剪切的文件）',
+          enabled: n > 0 && Boolean(id),
+        },
+      ])
+      if (pick === 'row.paste') await pasteCutTo(id)
+    },
+    [pasteCutTo],
+  )
+
+  /** 图片卡开始拖拽（ImageGrid 的 onDragStart 回调）：记下这次要拖的条目 id */
+  const onEntryDragStart = useCallback((ids: string[]) => {
+    if (ids.length === 0) return
+    dragIdsRef.current = ids
+    setDragIds(ids)
+    setDragTarget(null)
+    setDragCopy(false)
+  }, [])
+  const clearDrag = useCallback(() => {
+    dragIdsRef.current = null
+    setDragIds(null)
+    setDragTarget(null)
+    setDragCopy(false)
+  }, [])
+
+  /* v0.7.63：document 级 dragover / drop —— 用 elementFromPoint 统一算落点：
+     ① 最近的有 [data-drop-folder] 的祖先（文件夹卡片 / 左侧树行 / 库根行）
+     ② 否则若在网格 / 文件夹视图的滚动容器里（且不在图片格 / 文件夹卡上）→ 库根
+     ③ 其余 → 无落点（提示）
+     监听器**常驻挂载**（用 dragIdsRef 判「有没有在拖」）—— 等 setState 后再 useEffect 挂就晚了半拍，
+     第一批 dragover 没被 preventDefault 时浏览器可能不让 drop。 */
+  useEffect(() => {
+    const resolveDrop = (x: number, y: number): string | null => {
+      const el = document.elementFromPoint(x, y) as HTMLElement | null
+      if (!el) return null
+      const holder = el.closest('[data-drop-folder]') as HTMLElement | null
+      if (holder) {
+        const id = holder.getAttribute('data-drop-folder') || ''
+        return id || null
+      }
+      if (el.closest('.grid-cell') || el.closest('.folder-card')) return null
+      // 进入某文件夹后的网格：空白处 = 当前文件夹本身，不当作「移到库根」（避免误把文件移出去）
+      if (view === 'folders' && folderId !== null) return null
+      if (el.closest('.grid-scroll') || el.closest('.fv-scroll')) return rootFolderId
+      return null
+    }
+    const onOver = (e: DragEvent) => {
+      if (!dragIdsRef.current) return
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes(ENTRY_DRAG_MIME)) return
+      e.preventDefault()
+      const copy = e.ctrlKey || e.metaKey
+      try {
+        e.dataTransfer.dropEffect = copy ? 'copy' : 'move'
+      } catch {
+        /* ignore */
+      }
+      setDragCopy(copy)
+      setDragTarget(copy ? null : resolveDrop(e.clientX, e.clientY))
+    }
+    const onDrop = (e: DragEvent) => {
+      const ids = dragIdsRef.current
+      if (!ids) return
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes(ENTRY_DRAG_MIME)) return
+      e.preventDefault()
+      const copy = e.ctrlKey || e.metaKey
+      const targetId = copy ? null : resolveDrop(e.clientX, e.clientY)
+      clearDrag()
+      if (copy) {
+        void copyEntriesToClipboard(ids)
+        return
+      }
+      if (!targetId) {
+        notify('没有落到文件夹上 —— 拖到文件夹卡片 / 左侧文件夹行 / 空白处（库根）再松手')
+        return
+      }
+      void moveEntriesTo(ids, targetId)
+    }
+    const onEnd = () => {
+      if (dragIdsRef.current) clearDrag()
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && dragIdsRef.current) clearDrag()
+    }
+    document.addEventListener('dragover', onOver, true)
+    document.addEventListener('drop', onDrop, true)
+    document.addEventListener('dragend', onEnd, true)
+    document.addEventListener('keydown', onKey, true)
+    return () => {
+      document.removeEventListener('dragover', onOver, true)
+      document.removeEventListener('drop', onDrop, true)
+      document.removeEventListener('dragend', onEnd, true)
+      document.removeEventListener('keydown', onKey, true)
+    }
+  }, [rootFolderId, copyEntriesToClipboard, moveEntriesTo, notify, clearDrag, view, folderId])
 
   /* ══════════════ v0.7.0：文件夹卡片多选 ══════════════ */
 
@@ -2512,6 +2779,15 @@ export default function App() {
           notify(`图片已复制到剪贴板（${info}），去资源管理器里 Ctrl+V 即可粘贴成文件`)
           return
         }
+        /* v0.7.63：复制文件（Windows 文件列表）到系统剪贴板 / 剪切（记内部剪贴板，等粘贴移动） */
+        if (pick === 'copyFiles') {
+          await copyEntriesToClipboard(targets)
+          return
+        }
+        if (pick === 'cutFiles') {
+          cutEntries(targets)
+          return
+        }
         if (pick === 'compare') {
           if (targets.length < 2) {
             notify('至少选 2 张才能对比（Ctrl+单击 加选）')
@@ -2599,7 +2875,10 @@ export default function App() {
       // v0.7.24：菜单里「仅筛选 / 专注」的提示语要按 parentId 查真夹名（原来错拿文件名）
       folders,
       // v0.7.61：用外部程序打开要读设置里的程序路径
-      externalApp],
+      externalApp,
+      // v0.7.63：右键「复制文件到剪贴板 / 剪切」
+      copyEntriesToClipboard,
+      cutEntries],
   )
 
   /** 缩略图右键：点中的那张若不在选中里，先把它设为唯一选中
@@ -2731,6 +3010,9 @@ export default function App() {
           boards,
           trashedCount: menuCtxRef.current.trashed.length,
           focusMode: menuCtxRef.current.focusedFolderId === b.id ? menuCtxRef.current.focusMode : null,
+          // v0.7.63：剪贴板里有剪切的文件 → 出现「粘贴到此文件夹」（库根散图卡 → 根夹）
+          cutCount: cutIdsRef.current.length,
+          canPaste: Boolean(b.id || rootFolderId),
         }),
       )
       if (!pick) return
@@ -2739,6 +3021,15 @@ export default function App() {
         /* ① 文件夹本身 */
         if (pick === 'folder.enter') {
           enterFolder(b.id)
+          return
+        }
+        if (pick === 'folder.paste') {
+          const tid = b.id || rootFolderId || ''
+          if (!tid) {
+            notify('这张卡片没有可用的目标文件夹')
+            return
+          }
+          await pasteCutTo(tid)
           return
         }
         if (pick === 'folder.reveal') {
@@ -2851,6 +3142,9 @@ export default function App() {
       selectAllInView,
       togglePickInList,
       toggleFocus,
+      // v0.7.63：右键「粘贴到此文件夹」
+      pasteCutTo,
+      rootFolderId,
     ],
   )
 
@@ -3067,6 +3361,26 @@ export default function App() {
         e.preventDefault()
         if (key === 'c') void copyAllTags(only)
         else void pasteAllTags(only)
+        return
+      }
+
+      // v0.7.63：Ctrl+C = 复制选中的文件到系统剪贴板；Ctrl+X = 剪切待移动；Ctrl+V = 粘贴（移动到目标文件夹）
+      // 只在有图片网格的视图生效（看图 / 挑选单 / 进入文件夹后的网格）；单图查看器与筛选列表不接。
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (key === 'c' || key === 'x' || key === 'v')) {
+        // Ctrl+V 在所有视图都接（文件夹主视图里粘贴目标是选中的文件夹卡片；其它视图会给出提示）
+        if (key === 'v') {
+          if (viewerIdx !== null) return
+          if (cutIdsRef.current.length === 0) return
+          e.preventDefault()
+          void pasteCutAuto()
+          return
+        }
+        const imageView = view === 'grid' || view === 'picks' || (view === 'folders' && folderId !== null)
+        if (!imageView || viewerIdx !== null) return
+        if (selection.length === 0) return
+        e.preventDefault()
+        if (key === 'c') void copyEntriesToClipboard(selection)
+        else cutEntries(selection)
         return
       }
 
@@ -3301,6 +3615,11 @@ export default function App() {
         if (selection.length > 0) setSelection([])
         // v0.7.61：文件夹主视图里 Esc 同时清掉文件夹选中（与工具条「取消选择」同一口径）
         if (folderMainView && folderSel.length > 0) clearFolderSelect()
+        // v0.7.63：Esc 也取消「剪切」标记（否则会一直挂着待粘贴）
+        if (cutIdsRef.current.length > 0) {
+          setCutIds([])
+          notify('已取消剪切')
+        }
       }
     }
     window.addEventListener('keydown', onKey)
@@ -3348,6 +3667,10 @@ export default function App() {
     clearFolderSelect,
     // v0.7.34：收起小条时全局快捷键不生效
     win.collapsed,
+    // v0.7.63：Ctrl+C/X/V 与 Esc 取消剪切
+    copyEntriesToClipboard,
+    cutEntries,
+    pasteCutAuto,
   ])
 
   /* ══════════════ 渲染 ══════════════ */
@@ -3540,6 +3863,8 @@ export default function App() {
           onChangeScopeSingle={changeScopeSingle}
           historyRows={historyRows}
           arrowNavEnabled={scopeArrowNav}
+          dropTargetFolderId={dragTarget}
+          onRowMenu={(ev, id, name) => void onScopeRowMenu(ev, id, name)}
         />
 
         <div className="metrics">
@@ -3826,6 +4151,8 @@ export default function App() {
               /* v0.7.17：专注「看全部」时把退出钩子交给网格 —— 双击图片即退出专注；
                  不传则完全维持原来的单击/双击语义（不专注时行为一个字没变）。 */
               onFocusExit={focusMode === 'all' ? exitFocus : undefined}
+              cutIds={cutIds}
+              onEntryDragStart={onEntryDragStart}
             />
           )}
         </div>
@@ -3869,6 +4196,10 @@ export default function App() {
               selectedFolderIds={folderSel}
               onFolderSelect={applyFolderSelect}
               onClearFolderSelect={clearFolderSelect}
+              cutIds={cutIds}
+              rootFolderId={rootFolderId}
+              dropTargetFolderId={dragTarget}
+              onEntryDragStart={onEntryDragStart}
             />
           )}
         </div>
@@ -3956,6 +4287,8 @@ export default function App() {
                     onTag={() => openTagDialog(list.ids)}
                     onExport={() => void runTransfer(entries)}
                     trashedIds={trashedIds}
+                    cutIds={cutIds}
+                    onEntryDragStart={onEntryDragStart}
                   />
                 </div>
               ))}
@@ -4337,6 +4670,25 @@ export default function App() {
         <div className="transfer" role="status">
           <span className="transfer-dot" />
           {transfer}
+        </div>
+      )}
+
+      {/* v0.7.63：拖拽提示（松开后的动作与目标）/ 剪切待粘贴提示 */}
+      {dragIds && (
+        <div
+          className={`drag-hint${dragCopy ? ' is-copy' : dragTarget ? ' is-move' : ''}`}
+          data-drag-hint={dragCopy ? 'copy' : dragTarget ? 'move' : 'none'}
+        >
+          {dragCopy
+            ? `松开：把 ${dragIds.length} 个文件复制到系统剪贴板`
+            : dragTarget
+              ? `松开：移动 ${dragIds.length} 张 → 「${folderDisplayName(dragTarget)}」`
+              : `拖动 ${dragIds.length} 张：拖到文件夹卡片 / 左侧文件夹行 / 空白处（库根）`}
+        </div>
+      )}
+      {cutIds.length > 0 && !dragIds && (
+        <div className="cut-hint" data-cut-hint={cutIds.length}>
+          已剪切 {cutIds.length} 张 —— 到目标文件夹按 Ctrl+V 粘贴移动（Esc 取消）
         </div>
       )}
     </div>

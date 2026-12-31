@@ -10,7 +10,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { IconChevronDown, IconFolder, IconLibrary, IconMenu } from './Icons'
 import { ancestorsOf, flattenFolders, folderPath, nextFolderSort, scopeFolderIds, scopeNames, topLevelIds, type FolderSort, type FolderSortKey, type FolderTree } from '../lib/folders'
 import type { Scope } from '../lib/media'
@@ -49,6 +49,8 @@ export function ScopeControl({
   onChangeScopeSingle,
   historyRows,
   arrowNavEnabled = false,
+  dropTargetFolderId = null,
+  onRowMenu,
 }: {
   scope: Scope
   tree: FolderTree
@@ -100,6 +102,10 @@ export function ScopeControl({
   historyRows: number
   /** v0.7.53：单选模式下 ↑/↓ 键盘切换文件夹是否可用（App 按「没有弹窗/看图/收起」算出来） */
   arrowNavEnabled?: boolean
+  /** v0.7.63：拖拽图片悬停命中的目标夹 id → 该行高亮（根行/置顶行也按 id 命中） */
+  dropTargetFolderId?: string | null
+  /** v0.7.63：右键文件夹行（App 用来弹「粘贴到此文件夹」） */
+  onRowMenu?: (e: ReactMouseEvent, id: string, name: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -483,9 +489,16 @@ export function ScopeControl({
     return (
       <div
         key={pinnedRow ? `pin-${r.id}` : r.id}
-        className={`folder-row-wrap${on ? ' on' : ''}${partial ? ' is-partial' : ''}${isExclRow ? ' is-excl' : ''}${pinnedRow ? ' is-pinned-row' : ''}${isRootRow ? ' is-root-fixed' : ''}`}
+        className={`folder-row-wrap${on ? ' on' : ''}${partial ? ' is-partial' : ''}${isExclRow ? ' is-excl' : ''}${pinnedRow ? ' is-pinned-row' : ''}${isRootRow ? ' is-root-fixed' : ''}${dropTargetFolderId === r.id ? ' is-drop-target' : ''}`}
         data-partial={partial ? '1' : undefined}
         data-folder-id={pinnedRow ? undefined : r.id}
+        data-drop-folder={r.id}
+        onContextMenu={(ev) => {
+          if (!onRowMenu) return
+          ev.preventDefault()
+          ev.stopPropagation()
+          onRowMenu(ev, r.id, r.name)
+        }}
         data-excluded={isExclRow ? '1' : undefined}
         data-pinned-row={pinnedRow ? '1' : undefined}
         data-root-row={isRootRow ? '1' : undefined}

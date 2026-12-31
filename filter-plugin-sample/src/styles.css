@@ -4349,3 +4349,77 @@ body {
 .mini-restore:hover .mini-title {
   color: #4a37c9;
 }
+
+/* ═══════ v0.7.63：拖拽移动 / Ctrl 拖=写剪贴板 / 剪切 / 粘贴 ═══════ */
+
+/* 可拖的图片格：手型提示 */
+.grid-cell[draggable='true'] {
+  cursor: grab;
+}
+/* 已剪切（待粘贴）的格子：半透明，和正常图区分 */
+.grid-cell.is-cut {
+  opacity: 0.45;
+}
+
+/* 拖拽落点高亮：文件夹卡片 / 左侧树行（含库根行 / 置顶行） */
+.folder-card.is-drop-target,
+.folder-row-wrap.is-drop-target {
+  outline: 2px solid #6e5df6;
+  outline-offset: -2px;
+  background: #e9e7fd;
+  border-radius: 8px;
+}
+.folder-card.is-drop-target .fc-name,
+.folder-row-wrap.is-drop-target .folder-name {
+  color: #4a37c9;
+  font-weight: 700;
+}
+
+/* 拖拽中提示条：固定在底部中央，不挡鼠标 */
+.drag-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 46px;
+  transform: translateX(-50%);
+  z-index: 40;
+  max-width: 80vw;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: #1f2328;
+  color: #fff;
+  font-size: 12.5px;
+  line-height: 18px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.drag-hint.is-move,
+.drag-hint.is-copy {
+  background: #4a37c9;
+}
+.drag-hint.is-copy {
+  background: #1a7f37;
+}
+
+/* 剪切待粘贴提示条（不拖拽时显示） */
+.cut-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 46px;
+  transform: translateX(-50%);
+  z-index: 35;
+  max-width: 80vw;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #e9e7fd;
+  border: 1px solid #c9c3fb;
+  color: #4a37c9;
+  font-size: 12px;
+  line-height: 17px;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

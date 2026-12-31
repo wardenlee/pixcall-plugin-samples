@@ -286,8 +286,15 @@ function preloadScript(data) {
       return null;
     },
     'library.entries.update': (p) => {
-      const rec = { id: p.id, tags: p.tags, addTags: p.addTags, name: p.name, description: p.description };
+      const rec = { id: p.id, tags: p.tags, addTags: p.addTags, name: p.name, description: p.description, parentId: p.parentId };
       window.__updated = (window.__updated || []).concat([rec]);
+      // v0.7.63：移动文件（parentId）—— 记录调用并真改 mock 数据（同真宿主）
+      if (p.parentId != null) {
+        window.__moved = (window.__moved || []).concat([{ id: p.id, parentId: p.parentId }]);
+        if (window.__moveFailId && p.id === window.__moveFailId) throw new Error('mock：宿主拒绝移动这张');
+        const mv = DATA.entries.find((x) => x.id === p.id);
+        if (mv) mv.parentId = String(p.parentId);
+      }
       // 2026-12-01：真宿主写完就是真变了，getByIds 立刻能读到新状态。
       // mock 以前只记录不改数据 → 「合并」这类"读-改-写"逻辑在脚本层根本验不出来。
       const e = DATA.entries.find((x) => x.id === p.id);
@@ -1529,7 +1536,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     flatTop(m, 5).join('|'),
     '打开看图|在资源管理器中显示|用外部程序打开|复制路径|复制图片到剪贴板',
   )
-  ok('前 5 项与后面有分隔线', m[5] === '---', JSON.stringify(m.slice(0, 7)))
+  ok(
+    '最常用一组 7 项（v0.7.63 加了复制文件/剪切）之后是分隔线',
+    m[7] === '---' &&
+      m.slice(0, 7).join('|') === '打开看图|在资源管理器中显示|用外部程序打开|复制路径|复制图片到剪贴板|复制文件到剪贴板|剪切（待粘贴）',
+    JSON.stringify(m.slice(0, 9)),
+  )
   const joined = m.join('|')
   ok(
     '包含：对比 / 挑选单 / 加入看板 / 打标签 / 仅筛选此文件夹 / 专注此文件夹',
@@ -1737,6 +1749,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   // ── 14h 推送到主程序看板（v0.7.22：命令面板，不是原来那个两态对话框） ──
   await page.locator('.pick-bar').getByRole('button', { name: /推送到看板/ }).click()
   await page.waitForSelector('.bpanel')
+  await wait(350)
   ok('看板面板列出已有看板', /风格迁移原图/.test(await page.locator('.bpanel').innerText()))
   await page.locator('.bpanel .bp-row', { hasText: '风格迁移原图' }).click()
   await wait(700)
@@ -10175,6 +10188,295 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await page.locator('.mini-restore').click()
   await wait(400)
 
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 71. v0.7.63：拖拽移动 / Ctrl拖=写剪贴板 / Ctrl+C·X·V / 右键复制剪切粘贴
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 71. v0.7.63（拖拽移动 / Ctrl拖=写剪贴板 / 剪切粘贴 / 复制文件到剪贴板） ==')
+  await page.evaluate(() => {
+    for (const k of ['settings', 'picklists', 'picklist', 'saved-filter', 'saved-scope', 'recent-tags', 'folder-impressions', 'last-error']) {
+      localStorage.removeItem('__pc_store__:' + k)
+    }
+    // 常驻左侧面板（看图与文件夹视图）→ 网格图片和左侧树行/落点能同时在屏幕里
+    localStorage.setItem('__pc_store__:settings', JSON.stringify({
+      scopePin: true,
+      scopePinViews: { filter: false, grid: true, viewer: false, folders: true, picks: false },
+      scopePinSide: 'left',
+      startView: 'grid',
+    }))
+  })
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.evaluate(() => {
+    window.__moved = []
+    window.__copiedText = ''
+    window.__openedExternal = []
+    window.__menuTop = null
+    window.__mbCalls = 0
+    window.__mb = null
+  })
+
+  /* 合成 HTML5 拖拽三连（与真实浏览器 drag 事件同形：dragstart → dragover → drop） */
+  const dragStart71 = async (cellIndex) =>
+    await page.evaluate((i) => {
+      const cell = document.querySelectorAll('.grid-cell')[i]
+      if (!cell) return null
+      const dt = new DataTransfer()
+      window.__dt71 = dt
+      cell.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }))
+      return cell.getAttribute('data-entry-id')
+    }, cellIndex)
+  const dragOver71 = async (folderId, ctrl = false) =>
+    await page.evaluate(
+      ({ folderId, ctrl }) => {
+        const target = document.querySelector(`[data-drop-folder="${folderId}"]`)
+        if (!target || !window.__dt71) return null
+        const r = target.getBoundingClientRect()
+        const x = Math.round(r.left + Math.min(40, Math.max(4, r.width / 2)))
+        const y = Math.round(r.top + Math.min(10, Math.max(4, r.height / 2)))
+        window.__pt71 = { x, y }
+        target.dispatchEvent(
+          new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: window.__dt71, clientX: x, clientY: y, ctrlKey: ctrl }),
+        )
+        return { x, y, rect: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] }
+      },
+      { folderId, ctrl },
+    )
+  const drop71 = async (ctrl = false) =>
+    await page.evaluate((ctrl) => {
+      const p = window.__pt71
+      const dt = window.__dt71
+      if (!p || !dt) return false
+      const el = document.elementFromPoint(p.x, p.y) || document.body
+      el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: p.x, clientY: p.y, ctrlKey: ctrl }))
+      window.__dt71 = null
+      return true
+    }, ctrl)
+
+  /* 71a 起点可拖 / 落点就位 / 常驻面板在 */
+  const meta71 = await page.evaluate(() => {
+    const cell = document.querySelector('.grid-cell')
+    const rowF2 = document.querySelector('.folder-row-wrap[data-drop-folder="f2"]')
+    const rowRoot = document.querySelector('.folder-row-wrap[data-drop-folder="1"]')
+    const rr = rowF2 ? rowF2.getBoundingClientRect() : null
+    return {
+      draggable: cell ? cell.getAttribute('draggable') : null,
+      cellCount: document.querySelectorAll('.grid-cell').length,
+      rowF2: Boolean(rowF2),
+      rowRoot: Boolean(rowRoot),
+      f2Rect: rr ? [Math.round(rr.left), Math.round(rr.top), Math.round(rr.width), Math.round(rr.height)] : null,
+      pinned: Boolean(document.querySelector('.scope-panel.is-pinned')),
+    }
+  })
+  ok('71a 网格图片格可拖（draggable=true）· 左侧常驻面板的树行带 data-drop-folder 落点（含库根行 1 与 F2）', meta71.draggable === 'true' && meta71.cellCount > 10 && meta71.rowF2 && meta71.rowRoot && meta71.pinned && meta71.f2Rect && meta71.f2Rect[2] > 20 && meta71.f2Rect[3] > 10, JSON.stringify(meta71))
+
+  /* 71b 拖 2 张已选图片到 F2 行 → 移动 2 张到 F2（hint、高亮、落盘、视图更新） */
+  const cellIds71 = await page.evaluate(() => [...document.querySelectorAll('.grid-cell')].slice(0, 12).map((c) => c.getAttribute('data-entry-id')))
+  await page.locator('.grid-cell').nth(0).click()
+  await wait(120)
+  await page.locator('.grid-cell').nth(1).click({ modifiers: ['Control'] })
+  await wait(150)
+  const started71 = await dragStart71(0)
+  await wait(80)
+  const over71 = await dragOver71('f2')
+  await wait(180)
+  const hint71 = await page.evaluate(() => {
+    const h = document.querySelector('[data-drag-hint]')
+    const row = document.querySelector('.folder-row-wrap[data-drop-folder="f2"]')
+    return { attr: h ? h.getAttribute('data-drag-hint') : null, text: h ? h.innerText : '', rowHot: Boolean(row && row.classList.contains('is-drop-target')) }
+  })
+  await drop71(false)
+  await wait(900)
+  const moved71b = await page.evaluate(() => (window.__moved || []).filter((m) => m.parentId === 'f2'))
+  ok('71b 拖已选中的 2 张到左侧 F2 行：悬停时提示「移动 2 张 → 02-同业珠宝空间」且行高亮，松手后 2 张 parentId 都改成 f2', Boolean(started71) && Boolean(over71) && hint71.attr === 'move' && /移动 2 张/.test(hint71.text) && /02-同业珠宝空间/.test(hint71.text) && hint71.rowHot && moved71b.length === 2 && moved71b.every((m) => m.id === cellIds71[0] || m.id === cellIds71[1]), JSON.stringify({ over71, hint71, moved: moved71b }))
+  const after71b = await page.evaluate(() => ({ hint: Boolean(document.querySelector('[data-drag-hint]')), sel: document.querySelectorAll('.grid-cell.is-selected').length }))
+  ok('71b2 移动后：拖拽提示消失、被移动的 2 张从选中里清掉', !after71b.hint && after71b.sel === 0, JSON.stringify(after71b))
+
+  /* 71b3 切文件夹视图：F2 卡片计数 80 → 82 */
+  await page.locator('.view-switch button', { hasText: '文件夹' }).click()
+  await wait(700)
+  const f2count71 = await page.evaluate(() => {
+    const card = document.querySelector('.folder-card[data-folder-id="f2"]')
+    return card ? Number((card.querySelector('.fc-count') || {}).textContent || 0) : null
+  })
+  ok('71b3 文件夹视图 F2 卡片计数 80 → 82（移动已写进 mock 库并刷新）', f2count71 === 82, String(f2count71))
+
+  /* 71c Ctrl+拖 = 写系统剪贴板（不移动） */
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(700)
+  await page.locator('.grid-cell').nth(2).click()
+  await wait(150)
+  const movedBefore71c = await page.evaluate(() => (window.__moved || []).length)
+  const started71c = await dragStart71(2)
+  await wait(80)
+  await dragOver71('f2', true)
+  await wait(200)
+  const hint71c = await page.evaluate(() => {
+    const h = document.querySelector('[data-drag-hint]')
+    return { attr: h ? h.getAttribute('data-drag-hint') : null, text: h ? h.innerText : '' }
+  })
+  await drop71(true)
+  await wait(600)
+  const after71c = await page.evaluate(() => ({
+    moved: (window.__moved || []).length,
+    copied: String(window.__copiedText || ''),
+    opened: window.__openedExternal || [],
+    toast: (document.querySelector('.toast') || {}).innerText || '',
+  }))
+  ok(
+    '71c 按住 Ctrl 拖图片到 F2：拖拽中提示「复制到系统剪贴板」，松手不移动（moved 不变）、把该文件路径写进剪贴板并执行 copy-files.vbs',
+    Boolean(started71c) && hint71c.attr === 'copy' && /复制到系统剪贴板/.test(hint71c.text) && after71c.moved === movedBefore71c && after71c.copied.split('\n').length === 1 && after71c.copied.startsWith('D:/1-参考案例/') && after71c.opened.some((u) => /\/copy-files\.vbs$/.test(u)) && /已复制 1 个文件到剪贴板/.test(after71c.toast),
+    JSON.stringify({ hint71c, after71c }),
+  )
+
+  /* 71d Ctrl+C = 复制选中的 2 个文件到剪贴板 */
+  await page.locator('.grid-cell').nth(3).click()
+  await wait(120)
+  await page.locator('.grid-cell').nth(4).click({ modifiers: ['Control'] })
+  await wait(150)
+  await page.evaluate(() => { window.__copiedText = ''; window.__openedExternal = [] })
+  await page.keyboard.press('Control+c')
+  await wait(500)
+  const after71d = await page.evaluate(() => ({ copied: String(window.__copiedText || ''), opened: window.__openedExternal || [], toast: (document.querySelector('.toast') || {}).innerText || '' }))
+  ok(
+    '71d 选中 2 张按 Ctrl+C：剪贴板写入 2 行绝对路径、执行 copy-files.vbs、提示「已复制 2 个文件到剪贴板」',
+    after71d.copied.split('\n').length === 2 && after71d.copied.split('\n').every((l) => l.startsWith('D:/1-参考案例/')) && after71d.opened.some((u) => /\/copy-files\.vbs$/.test(u)) && /已复制 2 个文件到剪贴板/.test(after71d.toast),
+    JSON.stringify(after71d),
+  )
+
+  /* 71e Ctrl+X 标记剪切 + 半透明 → Esc 取消 */
+  await page.locator('.grid-cell').nth(5).click()
+  await wait(150)
+  await page.keyboard.press('Control+x')
+  await wait(400)
+  const cut71e = await page.evaluate(() => ({
+    hint: (document.querySelector('[data-cut-hint]') || {}).innerText || '',
+    cut: document.querySelectorAll('.grid-cell[data-cut="1"]').length,
+  }))
+  await page.keyboard.press('Escape')
+  await wait(350)
+  const cut71eAfter = await page.evaluate(() => ({
+    hint: Boolean(document.querySelector('[data-cut-hint]')),
+    cut: document.querySelectorAll('.grid-cell[data-cut="1"]').length,
+  }))
+  ok('71e Ctrl+X → 出现「已剪切 1 张」提示条且该格 data-cut=1（半透明）；Esc 取消后提示与标记都消失', /已剪切 1 张/.test(cut71e.hint) && cut71e.cut === 1 && !cut71eAfter.hint && cut71eAfter.cut === 0, JSON.stringify({ cut71e, cut71eAfter }))
+
+  /* 71f Ctrl+X → 文件夹视图选中 F2 卡片 → Ctrl+V 移动过去 */
+  await page.locator('.grid-cell').nth(6).click()
+  await wait(150)
+  const cutId71f = await page.evaluate(() => (document.querySelectorAll('.grid-cell')[6] || {}).getAttribute('data-entry-id'))
+  await page.keyboard.press('Control+x')
+  await wait(350)
+  await page.locator('.view-switch button', { hasText: '文件夹' }).click()
+  await wait(700)
+  await page.locator('.folder-card[data-folder-id="f2"]').click()
+  await wait(350)
+  await page.evaluate(() => { window.__moved = [] })
+  await page.keyboard.press('Control+v')
+  await wait(900)
+  const after71f = await page.evaluate(() => ({
+    moved: window.__moved || [],
+    cut: Boolean(document.querySelector('[data-cut-hint]')),
+    toast: (document.querySelector('.toast') || {}).innerText || '',
+    f2: (() => { const c = document.querySelector('.folder-card[data-folder-id="f2"] .fc-count'); return c ? Number(c.textContent || 0) : null })(),
+  }))
+  ok(
+    '71f Ctrl+X 后在文件夹视图选中 F2 卡片按 Ctrl+V：移动到 F2（__moved 1 条 parentId=f2）、剪切提示消失、F2 计数 83',
+    after71f.moved.length === 1 && after71f.moved[0].id === cutId71f && after71f.moved[0].parentId === 'f2' && !after71f.cut && /已移动 1 张/.test(after71f.toast) && after71f.f2 === 83,
+    JSON.stringify(after71f),
+  )
+
+  /* 71g 右键文件夹卡片 →「粘贴（移动 N 张）到…」 */
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(700)
+  await page.locator('.grid-cell').nth(7).click()
+  await wait(150)
+  const cutId71g = await page.evaluate(() => (document.querySelectorAll('.grid-cell')[7] || {}).getAttribute('data-entry-id'))
+  await page.keyboard.press('Control+x')
+  await wait(300)
+  await page.locator('.view-switch button', { hasText: '文件夹' }).click()
+  await wait(700)
+  await page.evaluate(() => { window.__menuTop = null; window.__menuPick = 'folder.paste'; window.__moved = [] })
+  await page.locator('.folder-card[data-folder-id="f2"]').click({ button: 'right' })
+  await wait(900)
+  const after71g = await page.evaluate(() => ({
+    top: window.__menuTop || [],
+    moved: window.__moved || [],
+    toast: (document.querySelector('.toast') || {}).innerText || '',
+  }))
+  ok(
+    '71g 有剪切内容时右键 F2 卡片：菜单出现「粘贴（移动 1 张）到「02-同业珠宝空间」」，点它 1 张移进 F2',
+    after71g.top.some((t) => /^粘贴（移动 1 张）到/.test(t)) && after71g.moved.length === 1 && after71g.moved[0].id === cutId71g && after71g.moved[0].parentId === 'f2' && /已移动 1 张/.test(after71g.toast),
+    JSON.stringify(after71g),
+  )
+
+  /* 71h 图片右键菜单：复制文件到剪贴板 / 剪切（待粘贴） */
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(700)
+  await page.locator('.grid-cell').nth(8).click()
+  await wait(150)
+  await page.evaluate(() => { window.__menuTop = null; window.__menuPick = 'copyFiles'; window.__copiedText = ''; window.__openedExternal = [] })
+  await page.locator('.grid-cell').nth(8).click({ button: 'right' })
+  await wait(700)
+  const after71h1 = await page.evaluate(() => ({ top: window.__menuTop || [], copied: String(window.__copiedText || ''), opened: window.__openedExternal || [] }))
+  await page.evaluate(() => { window.__menuTop = null; window.__menuPick = 'cutFiles' })
+  await page.locator('.grid-cell').nth(8).click({ button: 'right' })
+  await wait(600)
+  const after71h2 = await page.evaluate(() => ({
+    top: window.__menuTop || [],
+    cut: Boolean(document.querySelector('[data-cut-hint]')),
+    cutN: document.querySelectorAll('.grid-cell[data-cut="1"]').length,
+  }))
+  ok(
+    '71h 图片右键菜单含「复制文件到剪贴板」「剪切（待粘贴）」：点复制→写剪贴板+copy-files.vbs；点剪切→出现剪切提示与半透明标记',
+    after71h1.top.includes('复制文件到剪贴板') && after71h1.top.includes('剪切（待粘贴）') && after71h1.copied.split('\n').length === 1 && after71h1.opened.some((u) => /\/copy-files\.vbs$/.test(u)) && after71h2.top.includes('剪切（待粘贴）') && after71h2.cut && after71h2.cutN === 1,
+    JSON.stringify({ a: after71h1.top.slice(0, 12), cut2: after71h2.cut, cutN: after71h2.cutN }),
+  )
+  await page.keyboard.press('Escape')
+  await wait(250)
+
+  /* 71i 拖到左侧「库根」行（data-drop-folder=1）→ 移到库根 */
+  await page.locator('.grid-cell').nth(9).click()
+  await wait(150)
+  const id71i = await page.evaluate(() => (document.querySelectorAll('.grid-cell')[9] || {}).getAttribute('data-entry-id'))
+  await dragStart71(9)
+  await wait(80)
+  await dragOver71('1')
+  await wait(200)
+  const hint71i = await page.evaluate(() => { const h = document.querySelector('[data-drag-hint]'); return h ? h.innerText : '' })
+  await drop71(false)
+  await wait(900)
+  const after71i = await page.evaluate(() => ({ moved: (window.__moved || []).filter((m) => m.parentId === '1'), toast: (document.querySelector('.toast') || {}).innerText || '' }))
+  ok(
+    '71i 拖图片到左侧库根行：悬停提示里显示「库根」，松手后该条 parentId=1、提示「已移动 1 张 → 「库根」」',
+    /库根/.test(hint71i) && after71i.moved.length === 1 && after71i.moved[0].id === id71i && /已移动 1 张/.test(after71i.toast),
+    JSON.stringify({ hint71i, after71i }),
+  )
+
+  /* 71j 批量 > 50 张先弹确认（默认按钮 = 移动） */
+  await page.keyboard.press('Control+a')
+  await wait(300)
+  const sel71j = await page.evaluate(() => document.querySelectorAll('.grid-cell.is-selected').length)
+  await page.keyboard.press('Control+x')
+  await wait(350)
+  await page.locator('.view-switch button', { hasText: '文件夹' }).click()
+  await wait(700)
+  await page.locator('.folder-card[data-folder-id="f2"]').click()
+  await wait(300)
+  await page.evaluate(() => { window.__mbCalls = 0; window.__mb = null; window.__moved = [] })
+  await page.keyboard.press('Control+v')
+  await wait(2600)
+  const after71j = await page.evaluate(() => ({ mbCalls: window.__mbCalls || 0, mb: window.__mb, moved: (window.__moved || []).filter((m) => m.parentId === 'f2').length, toast: (document.querySelector('.toast') || {}).innerText || '' }))
+  ok(
+    '71j 全选后 Ctrl+X 再粘贴到 F2：>50 张先弹确认框（文案写明张数与目标、默认按钮=移动），确认后全部移动成功',
+    sel71j > 50 && after71j.mbCalls === 1 && Boolean(after71j.mb) && /把 \d+ 张图移动到「02-同业珠宝空间」/.test(String(after71j.mb && after71j.mb.message)) && Array.isArray(after71j.mb && after71j.mb.buttons) && after71j.mb.buttons[0] === '移动' && after71j.mb.defaultId === 0 && after71j.moved === 500 && /已移动 \d+ 张/.test(after71j.toast),
+    JSON.stringify({ sel71j, mbCalls: after71j.mbCalls, mb: after71j.mb && { m: after71j.mb.message, b: after71j.mb.buttons, d: after71j.mb.defaultId }, moved: after71j.moved }),
+  )
+
+  /* 71k copy-files.vbs 随插件部署、纯 ASCII */
+  const vbs71 = await page.evaluate(async () => { try { const r = await fetch('/copy-files.vbs'); return r.ok ? await r.text() : '' } catch { return '' } })
+  ok('71k 插件目录随附 copy-files.vbs（读剪贴板路径 → Unicode 临时列表 → 隐藏系统命令 Set-Clipboard -Path；纯 ASCII）', /clipboardData/.test(vbs71) && /Set-Clipboard -Path/.test(vbs71) && /-Encoding Unicode/.test(vbs71) && /powershell\.exe/.test(vbs71) && !/[^\x00-\x7F]/.test(vbs71), 'len=' + vbs71.length)
+
   /* 收尾 */
   await page.evaluate(() => {
     for (const k of ['saved-filter', 'saved-scope', 'picklists', 'picklist', 'recent-tags', 'folder-impressions', 'settings', 'last-error']) {
@@ -10183,6 +10485,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   })
 
   console.log('\n== 13. 控制台错误 ==')
+
 
 
   ok('无未捕获 JS 错误', errors.length === 0, errors.slice(0, 3).join(' | '))

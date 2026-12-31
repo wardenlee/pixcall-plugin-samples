@@ -29,6 +29,9 @@ const PAGE = 300
  */
 export type SelectMode = 'replace' | 'toggle' | 'range'
 
+/** v0.7.63：拖拽图片卡片时写进 dataTransfer 的自定义类型（App 用它在 dragover/drop 时识别） */
+export const ENTRY_DRAG_MIME = 'application/x-pixcall-entries'
+
 /** 图片网格（增量渲染 + 换结果时归零） */
 export const ImageGrid = memo(function ImageGrid({
   entries,
@@ -41,9 +44,11 @@ export const ImageGrid = memo(function ImageGrid({
   pickIds = [],
   hidePickDots = false,
   trashedIds = [],
+  cutIds = [],
   onSelect,
   onContextMenu,
   onFocusExit,
+  onEntryDragStart,
 }: {
   entries: MediaEntry[]
   fileServer: string
@@ -66,6 +71,8 @@ export const ImageGrid = memo(function ImageGrid({
   hidePickDots?: boolean
   /** 已移入回收站但还没刷新的 id → 整格变灰变暗，与正常图区分开 */
   trashedIds?: string[]
+  /** v0.7.63：已剪切（Ctrl+X 待粘贴）的条目 → 整格半透明，粘贴后恢复 */
+  cutIds?: string[]
   /** 单击 / Ctrl 单击 / Shift 单击 */
   onSelect?: (id: string, mode: SelectMode) => void
   /** 右键某一张（App 会先把它纳入选择再弹菜单） */
@@ -76,6 +83,11 @@ export const ImageGrid = memo(function ImageGrid({
    * 想看大图走右键「打开看图」。不传（undefined）则完全维持原来的单击/双击语义。
    */
   onFocusExit?: () => void
+  /**
+   * v0.7.63：开始拖拽图片卡片 → 把这次要拖的条目 id 交给 App（已选中的那张 = 整批已选；未选中的 = 只拖它）。
+   * 不传则卡片不可拖（比如挑选单里如果将来不让拖）。
+   */
+  onEntryDragStart?: (ids: string[]) => void
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null)
   const [limit, setLimit] = useState(PAGE)
@@ -84,6 +96,7 @@ export const ImageGrid = memo(function ImageGrid({
 
   const pickSet = useMemo(() => new Set(pickIds), [pickIds])
   const trashSet = useMemo(() => new Set(trashedIds), [trashedIds])
+  const cutSet = useMemo(() => new Set(cutIds), [cutIds])
 
   useEffect(() => {
     setLimit(PAGE)
@@ -135,14 +148,26 @@ export const ImageGrid = memo(function ImageGrid({
           const ok = Boolean(loaded[e.id])
           const selAt = selectedIds.indexOf(e.id)
           const dead = trashSet.has(e.id)
+          const cut = cutSet.has(e.id)
           return (
             <button
               type="button"
               key={e.id}
-              className={`grid-cell${selAt >= 0 ? ' is-selected' : ''}${dead ? ' is-trashed' : ''}`}
+              className={`grid-cell${selAt >= 0 ? ' is-selected' : ''}${dead ? ' is-trashed' : ''}${cut ? ' is-cut' : ''}`}
               data-entry-id={e.id}
               data-in-pick={pickSet.has(e.id) ? '1' : undefined}
               data-trashed={dead ? '1' : undefined}
+              data-cut={cut ? '1' : undefined}
+              draggable={Boolean(onEntryDragStart)}
+              onDragStart={(ev) => {
+                if (!onEntryDragStart) return
+                // v0.7.63：拖已选中的一张 = 拖整批已选；拖未选中的 = 只拖这一张（不改选择）
+                const ids = selectedIds.includes(e.id) ? selectedIds : [e.id]
+                ev.dataTransfer.effectAllowed = 'copyMove'
+                ev.dataTransfer.setData(ENTRY_DRAG_MIME, String(ids.length))
+                ev.dataTransfer.setData('text/plain', String(ids.length))
+                onEntryDragStart(ids)
+              }}
               onClick={(ev) => {
                 if (ev.ctrlKey || ev.metaKey) {
                   ev.preventDefault()

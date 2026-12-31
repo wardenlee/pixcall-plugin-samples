@@ -33,6 +33,8 @@ export const PickList = memo(function PickList({
   onTag,
   onExport,
   trashedIds = [],
+  cutIds = [],
+  onEntryDragStart,
 }: {
   /** v0.7.39：当前挑选单名称（可自定义） */
   name: string
@@ -53,6 +55,10 @@ export const PickList = memo(function PickList({
   onExport: () => void
   /** 已移入回收站还没刷新的 id（v0.7.3）：挑选单里也要跟着变灰 */
   trashedIds?: string[]
+  /** v0.7.63：已剪切（待粘贴）的 id → 半透明 */
+  cutIds?: string[]
+  /** v0.7.63：开始拖拽图片（透传 App） */
+  onEntryDragStart?: (ids: string[]) => void
 }) {
   return (
     <div className="pick" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -108,8 +114,10 @@ export const PickList = memo(function PickList({
           pickIds={entries.map((e) => e.id)}
           hidePickDots
           trashedIds={trashedIds}
+          cutIds={cutIds}
           onSelect={onSelect}
           onContextMenu={onContextMenu}
+          onEntryDragStart={onEntryDragStart}
         />
       )}
     </div>
