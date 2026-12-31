@@ -11066,8 +11066,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await wait(800)
   const rv75b = await page.evaluate(() => ({ top: window.__menuTop || [], shown: (window.__shownInFolder || []).slice(), revealed: (window.__revealed || []).slice() }))
   ok(
-    '75b 左侧树行右键菜单：重命名「02-同业珠宝空间」… / 在资源管理器中显示 / 粘贴（没有剪切的文件）；点「在资源管理器中显示」→ showItemInFolder(D:/1-参考案例/02-同业珠宝空间)，不调 entries.reveal',
-    rv75b.top.join('|') === '重命名「02-同业珠宝空间」…|在资源管理器中显示|粘贴（没有剪切的文件）' && rv75b.shown.length === 1 && rv75b.shown[0] === 'D:/1-参考案例/02-同业珠宝空间' && rv75b.revealed.length === 0,
+    '75b 左侧树行右键菜单：重命名「02-同业珠宝空间」… / 在资源管理器中显示 / 粘贴（没有剪切的文件） / 把这 80 张移入回收站（v0.7.69）；点「在资源管理器中显示」→ showItemInFolder(D:/1-参考案例/02-同业珠宝空间)，不调 entries.reveal',
+    // v0.7.69：树行右键末尾加了分隔线 + 「把这 N 张移入回收站」（与右侧文件夹卡片同款，点中的是「在资源管理器中显示」）
+    rv75b.top.join('|') === '重命名「02-同业珠宝空间」…|在资源管理器中显示|粘贴（没有剪切的文件）|---|把这 80 张移入回收站' && rv75b.shown.length === 1 && rv75b.shown[0] === 'D:/1-参考案例/02-同业珠宝空间' && rv75b.revealed.length === 0,
     JSON.stringify(rv75b),
   )
 
@@ -11077,8 +11078,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await wait(800)
   const rv75c = await page.evaluate(() => ({ top: window.__menuTop || [], shown: (window.__shownInFolder || []).slice() }))
   ok(
-    '75c 库根行右键：在资源管理器中显示 / 粘贴（没有重命名）；点它定位库根文件夹（D:/1-参考案例）',
-    rv75c.top.join('|') === '在资源管理器中显示|粘贴（没有剪切的文件）' && rv75c.shown.length === 1 && rv75c.shown[0] === 'D:/1-参考案例',
+    '75c 库根行右键：在资源管理器中显示 / 粘贴（没有重命名） / 把这 0 张移入回收站（这个文件夹里当前没有命中图）；点它定位库根文件夹（D:/1-参考案例）',
+    rv75c.top.join('|') === '在资源管理器中显示|粘贴（没有剪切的文件）|---|把这 0 张移入回收站（这个文件夹里当前没有命中图）' && rv75c.shown.length === 1 && rv75c.shown[0] === 'D:/1-参考案例',
     JSON.stringify(rv75c),
   )
 
@@ -11579,6 +11580,341 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     d76l.ok && d76l.mid.hint === '库根文件夹不能移动' && d76l.mid.kind === 'block' && d76l.mid.targets.length === 0 && t76l === '库根文件夹不能移动' && (await fmoved76()).length === 8,
     JSON.stringify({ mid: d76l.mid, t76l }),
   )
+
+  /* ══════════════ §78（v0.7.69）：树行右键「移入回收站」+ Delete 快捷键 + 看图/文件夹视图框选 ══════════════ */
+  console.log('\n== 78. v0.7.69（左侧树行右键移入回收站 + Delete 作用于卡片选中/树行当前行；看图与文件夹视图框选） ==')
+  // 准备：Esc 清干净（卡片选中 / 当前行）、范围回全库；开回收站写入（mock 真的标 isDeleted → 回读核对为已确认）
+  await page.keyboard.press('Escape')
+  await wait(250)
+  await page.locator('[data-scope-all="1"]').first().click()
+  await wait(350)
+  await page.keyboard.press('Escape')
+  await wait(250)
+  await page.evaluate(() => { window.__trashed = []; window.__trashMutates = true; window.__menuPick = null; window.__menuTop = null; window.__menuAccel = null; window.__menuDisabled = null })
+  const toasts78 = () => page.evaluate(() => ((document.querySelector('.toast') || {}).innerText || '').trim())
+  const trashed78 = () => page.evaluate(() => (window.__trashed || []).slice())
+  const curRow78 = () => page.evaluate(() => [...document.querySelectorAll('.folder-row-wrap.is-current')].map((x) => x.getAttribute('data-folder-id')))
+  const cardSel78 = () => page.evaluate(() => [...document.querySelectorAll('.folder-card.is-selected')].map((x) => x.getAttribute('data-folder-id')))
+  const gridSel78 = () => page.evaluate(() => [...document.querySelectorAll('.grid-cell.is-selected')].map((x) => x.getAttribute('data-entry-id')))
+  /** 与给定视口矩形相交的格子/卡片 id（DOM 顺序；用来独立算「期望选中」） */
+  const hitIds78 = (x1, y1, x2, y2, sel) => page.evaluate(({ x1, y1, x2, y2, sel }) => {
+    const l = Math.min(x1, x2), r = Math.max(x1, x2), t = Math.min(y1, y2), b = Math.max(y1, y2)
+    const attr = sel === '.grid-cell' ? 'data-entry-id' : 'data-folder-id'
+    return [...document.querySelectorAll(sel)].filter((el) => {
+      const q = el.getBoundingClientRect()
+      return !(q.right < l || q.left > r || q.bottom < t || q.top > b)
+    }).map((el) => el.getAttribute(attr))
+  }, { x1, y1, x2, y2, sel })
+
+  /* 78a 右侧补齐：文件夹主视图选中卡片 f1a 按 Delete → 删 f1a 的 120 张（与右键「移入回收站」同路） */
+  await page.locator('.folder-card[data-folder-id="f1a"]').click({ modifiers: ['Control'] })
+  await wait(350)
+  const pre78a = await cardSel78()
+  await page.evaluate(() => { window.__trashed = [] })
+  await page.keyboard.press('Delete')
+  await wait(2500)
+  const tr78a = await trashed78()
+  const n78a = tr78a.map((x) => Number(String(x).slice(-3)))
+  ok(
+    '78a 文件夹主视图选中卡片 f1a 按 Delete：删的是 f1a 的 120 张（编号 300–419）、toast 正确、删完卡片选中清空',
+    JSON.stringify(pre78a) === JSON.stringify(['f1a']) && tr78a.length === 120 && n78a.every((n) => n >= 300 && n < 420) &&
+      /^已移入回收站：120 张（来自 01a-细分空间，文件夹本身保留；点右键「刷新」后从视图消失）/.test(await toasts78()) && (await cardSel78()).length === 0,
+    JSON.stringify({ pre78a, n: tr78a.length, first: tr78a[0], toast: await toasts78(), after: await cardSel78() }),
+  )
+
+  /* 78b 左侧树行右键：末尾分隔线 + 「把这 80 张移入回收站」(Delete)；点它删 f2 的 80 张、toast 写明来自「02-同业珠宝空间」、文件夹保留 */
+  await page.evaluate(() => { window.__trashed = []; window.__menuPick = 'row.trash'; window.__menuTop = null; window.__menuAccel = null; window.__menuDisabled = null })
+  await page.locator('.folder-row-wrap[data-folder-id="f2"]').first().click({ button: 'right' })
+  await wait(2500)
+  const tr78b = await trashed78()
+  const m78b = await page.evaluate(() => ({
+    top: window.__menuTop || [],
+    accel: window.__menuAccel || {},
+    disabled: window.__menuDisabled || [],
+    cur: [...document.querySelectorAll('.folder-row-wrap.is-current')].map((x) => x.getAttribute('data-folder-id')),
+    cardF2: Boolean(document.querySelector('.folder-card[data-folder-id="f2"]')),
+  }))
+  ok(
+    '78b 树行 f2 右键：菜单=重命名/在资源管理器中显示/粘贴/---/把这 80 张移入回收站(Delete)；点击后删 f2 的 80 张（编号 420–499）、toast 写明来自「02-同业珠宝空间」且文件夹保留（卡片还在）、当前行已清',
+    m78b.top.join('|') === '重命名「02-同业珠宝空间」…|在资源管理器中显示|粘贴（没有剪切的文件）|---|把这 80 张移入回收站' && m78b.accel['把这 80 张移入回收站'] === 'Delete' &&
+      tr78b.length === 80 && tr78b.every((id) => { const n = Number(String(id).slice(-3)); return n >= 420 && n < 500 }) &&
+      /^已移入回收站：80 张（来自 「02-同业珠宝空间」，文件夹本身保留；点右键「刷新」后从视图消失）/.test(await toasts78()) && m78b.cardF2 && m78b.cur.length === 0,
+    JSON.stringify({ top: m78b.top, accel: m78b.accel, n: tr78b.length, toast: await toasts78(), cardF2: m78b.cardF2, cur: m78b.cur }),
+  )
+
+  /* 78c 0 张置灰 + 当前行 Delete 不删：范围切 f2（匹配里没有 f1 的图）→ 右键 f1 行：末项「把这 0 张移入回收站（这个文件夹里当前没有命中图）」置灰；当前行=f1；按 Delete 只提示不调宿主 */
+  await page.locator('[data-scope-all="1"]').first().click()
+  await wait(300)
+  await page.locator('.folder-row-wrap[data-folder-id="f2"] .folder-row input[type="checkbox"]').check()
+  await wait(500)
+  await page.evaluate(() => { window.__trashed = []; window.__menuPick = null; window.__menuTop = null; window.__menuAccel = null; window.__menuDisabled = null })
+  await page.locator('.folder-row-wrap[data-folder-id="f1"]').first().click({ button: 'right' })
+  await wait(800)
+  const m78c = await page.evaluate(() => ({
+    top: window.__menuTop || [],
+    accel: window.__menuAccel || {},
+    disabled: window.__menuDisabled || [],
+    cur: [...document.querySelectorAll('.folder-row-wrap.is-current')].map((x) => x.getAttribute('data-folder-id')),
+    curAttr: document.querySelectorAll('.folder-row-wrap.is-current[data-current-row="1"]').length,
+  }))
+  await page.keyboard.press('Delete')
+  await wait(600)
+  const tr78c = await trashed78()
+  const t78c = await toasts78()
+  ok(
+    '78c 范围只有 f2 时右键 f1 行：末项「把这 0 张移入回收站（这个文件夹里当前没有命中图）」置灰(Delete)；该行成为「当前行」(is-current + data-current-row)；按 Delete 只提示「这个文件夹里当前没有命中图」不调宿主',
+    m78c.top.slice(-2).join('|') === '---|把这 0 张移入回收站（这个文件夹里当前没有命中图）' && m78c.disabled.includes('把这 0 张移入回收站（这个文件夹里当前没有命中图）') &&
+      m78c.accel['把这 0 张移入回收站（这个文件夹里当前没有命中图）'] === 'Delete' && m78c.cur.join(',') === 'f1' && m78c.curAttr === 1 && tr78c.length === 0 && t78c === '这个文件夹里当前没有命中图',
+    JSON.stringify({ m78c, tr78c, t78c }),
+  )
+
+  /* 78d 树行「当前行」按 Delete 真删：回全库+Esc 清当前行 → 右键库根行（菜单末项「把这 1 张移入回收站」）→ 当前行=1 → Delete 删库根直接那 1 张（编号 000） */
+  await page.locator('[data-scope-all="1"]').first().click()
+  await wait(350)
+  await page.keyboard.press('Escape')
+  await wait(250)
+  await page.evaluate(() => { window.__trashed = []; window.__menuPick = null; window.__menuTop = null; window.__menuAccel = null; window.__menuDisabled = null })
+  await page.locator('.folder-row-wrap[data-root-row="1"]').first().click({ button: 'right' })
+  await wait(800)
+  const m78d = await page.evaluate(() => ({
+    top: window.__menuTop || [],
+    cur: [...document.querySelectorAll('.folder-row-wrap.is-current')].map((x) => x.getAttribute('data-folder-id')),
+  }))
+  await page.keyboard.press('Delete')
+  await wait(1500)
+  const tr78d = await trashed78()
+  ok(
+    '78d 树行「当前行」+ Delete：右键库根行（末项「把这 1 张移入回收站」）→ 该行 is-current；按 Delete 删掉库根直接那 1 张（编号 000）、toast 写明来自「01-参考库」、当前行清掉',
+    m78d.top.slice(-1)[0] === '把这 1 张移入回收站' && m78d.cur.join(',') === '1' &&
+      tr78d.length === 1 && String(tr78d[0]).slice(-3) === '000' &&
+      /^已移入回收站：1 张（来自 「01-参考库」，文件夹本身保留；点右键「刷新」后从视图消失）/.test(await toasts78()) && (await curRow78()).length === 0,
+    JSON.stringify({ m78d, tr78d, toast: await toasts78(), cur: await curRow78() }),
+  )
+
+  /* 78e 「当前行」清除规则：右键 f1 行 → is-current=f1；改范围（勾 f2）→ 清掉；再右键 f1 → 有；切到看图视图 → 清掉 */
+  await page.evaluate(() => { window.__menuPick = null; window.__menuTop = null })
+  await page.locator('.folder-row-wrap[data-folder-id="f1"]').first().click({ button: 'right' })
+  await wait(700)
+  const cur78e1 = await curRow78()
+  await page.locator('.folder-row-wrap[data-folder-id="f2"] .folder-row input[type="checkbox"]').check()
+  await wait(500)
+  const cur78e2 = await curRow78()
+  await page.locator('.folder-row-wrap[data-folder-id="f1"]').first().click({ button: 'right' })
+  await wait(700)
+  const cur78e3 = await curRow78()
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(700)
+  const cur78e4 = await curRow78()
+  ok(
+    '78e 「当前行」清除规则：右键 f1 行→is-current=f1；改范围（勾 f2）→ 清掉；再右键 f1→有；切到看图视图 → 清掉',
+    cur78e1.join(',') === 'f1' && cur78e2.length === 0 && cur78e3.join(',') === 'f1' && cur78e4.length === 0,
+    JSON.stringify({ cur78e1, cur78e2, cur78e3, cur78e4 }),
+  )
+
+  /* ── 框选：先看图视图（全库、清空选中） ── */
+  await page.locator('[data-scope-all="1"]').first().click()
+  await wait(350)
+  await page.keyboard.press('Escape')
+  await wait(350)
+  /** 每次现量前 4 个格子的矩形（选中后工具栏会多出按钮并把网格下推，坐标不能跨用例复用） */
+  const cellsGeo78 = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.grid-cell')].slice(0, 4).map((c) => {
+        const r = c.getBoundingClientRect()
+        return { l: r.left, t: r.top, w: r.width, h: r.height }
+      }),
+    )
+  const geo78f = await cellsGeo78()
+  const g0 = geo78f[0], g1 = geo78f[1]
+
+  /* 78f 看图视图框选（普通拖 = 替换）：从网格左留白按下拖过前两格 → 拖动中紫框+整窗十字+实时高亮；松手后选中=与矩形相交的格子 */
+  const sx78f = Math.round(g0.l - 3), sy78f = Math.round(g0.t + 8)
+  const ex78f = Math.round(g1.l + g1.w * 0.5), ey78f = Math.round(g1.t + g1.h * 0.5)
+  const exp78f = await hitIds78(sx78f, sy78f, ex78f, ey78f, '.grid-cell')
+  await page.mouse.move(sx78f, sy78f)
+  await page.mouse.down()
+  await page.mouse.move(ex78f, ey78f, { steps: 6 })
+  await wait(350)
+  const mid78f = await page.evaluate(() => ({
+    box: (() => { const b = document.querySelector('.marquee-box[data-marquee="1"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } })(),
+    body: /(^|\s)is-marquee(\s|$)/.test(document.body.className),
+    sel: [...document.querySelectorAll('.grid-cell.is-selected')].map((x) => x.getAttribute('data-entry-id')),
+  }))
+  await page.mouse.up()
+  await wait(450)
+  const end78f = await page.evaluate(() => ({
+    box: Boolean(document.querySelector('.marquee-box')),
+    body: /is-marquee/.test(document.body.className),
+    sel: [...document.querySelectorAll('.grid-cell.is-selected')].map((x) => x.getAttribute('data-entry-id')),
+  }))
+  ok(
+    '78f 看图视图框选（普通拖=替换）：网格左留白按下拖过前两格 → 拖动中有紫框(.marquee-box[data-marquee])、整窗十字(is-marquee)、实时高亮=与矩形相交的格子；松手框消失、选中保留',
+    exp78f.length === 2 && Boolean(mid78f.box) && mid78f.box.l <= sx78f + 1 && mid78f.box.t <= sy78f + 1 && mid78f.body &&
+      JSON.stringify(mid78f.sel) === JSON.stringify(exp78f) && !end78f.box && !end78f.body && JSON.stringify(end78f.sel) === JSON.stringify(exp78f),
+    JSON.stringify({ exp78f, mid78f, end78f }),
+  )
+
+  /* 78g Ctrl+拖 = 加选：从第 3 格左边间隙按下拖进第 3 格 → 并集（原 2 张 + 第 3 张） */
+  const g2 = (await cellsGeo78())[2]
+  const sx78g = Math.round(g2.l - 3), sy78g = Math.round(g2.t + 8)
+  const ex78g = Math.round(g2.l + g2.w * 0.4), ey78g = Math.round(g2.t + g2.h * 0.4)
+  const box78g = await hitIds78(sx78g, sy78g, ex78g, ey78g, '.grid-cell')
+  const exp78g = exp78f.concat(box78g.filter((id) => !exp78f.includes(id)))
+  await page.keyboard.down('Control')
+  await page.mouse.move(sx78g, sy78g)
+  await page.mouse.down()
+  await page.mouse.move(ex78g, ey78g, { steps: 5 })
+  await wait(200)
+  await page.mouse.up()
+  await page.keyboard.up('Control')
+  await wait(450)
+  const after78g = await gridSel78()
+  ok(
+    '78g Ctrl+拖 = 加选：从第 3 格左间隙拖进第 3 格 → 选中变成「原来的 2 张 + 第 3 张」（并集，顺序=已有的在前、新框到的在后）',
+    box78g.length === 1 && JSON.stringify(after78g) === JSON.stringify(exp78g) && after78g.length === 3,
+    JSON.stringify({ box78g, exp78g, after78g }),
+  )
+
+  /* 78h Shift+拖 = 减选：从第 2 格左间隙拖进第 2 格 → 把第 2 格从选中里去掉 */
+  const g1h = (await cellsGeo78())[1]
+  const sx78h = Math.round(g1h.l - 3), sy78h = Math.round(g1h.t + 8)
+  const ex78h = Math.round(g1h.l + g1h.w * 0.4), ey78h = Math.round(g1h.t + g1h.h * 0.4)
+  const box78h = await hitIds78(sx78h, sy78h, ex78h, ey78h, '.grid-cell')
+  const exp78h = exp78g.filter((id) => !box78h.includes(id))
+  await page.keyboard.down('Shift')
+  await page.mouse.move(sx78h, sy78h)
+  await page.mouse.down()
+  await page.mouse.move(ex78h, ey78h, { steps: 5 })
+  await wait(200)
+  await page.mouse.up()
+  await page.keyboard.up('Shift')
+  await wait(450)
+  const after78h = await gridSel78()
+  ok(
+    '78h Shift+拖 = 减选：从第 2 格左间隙拖进第 2 格 → 把第 2 格从选中里去掉（剩 2 张）',
+    box78h.length === 1 && JSON.stringify(after78h) === JSON.stringify(exp78h) && after78h.length === 2,
+    JSON.stringify({ box78h, exp78h, after78h }),
+  )
+
+  /* 78i 框选中按 Esc = 取消并还原：先单击第 6 格把选中设成 1 张 → 起框拖过前两格（实时选中变成前两格）→ 按 Esc 还原成那 1 张、框消失，松手也不变 */
+  await page.locator('.grid-cell').nth(5).click()
+  await wait(400)
+  const base78i = await gridSel78()
+  const geo78i = await cellsGeo78()
+  const sx78i = Math.round(geo78i[0].l - 3), sy78i = Math.round(geo78i[0].t + 8)
+  const ex78i = Math.round(geo78i[1].l + geo78i[1].w * 0.5), ey78i = Math.round(geo78i[1].t + geo78i[1].h * 0.5)
+  await page.mouse.move(sx78i, sy78i)
+  await page.mouse.down()
+  await page.mouse.move(ex78i, ey78i, { steps: 6 })
+  await wait(300)
+  const mid78i = await gridSel78()
+  const boxMid78i = await page.evaluate(() => Boolean(document.querySelector('.marquee-box')))
+  await page.keyboard.press('Escape')
+  await wait(300)
+  const esc78i = await gridSel78()
+  const boxEsc78i = await page.evaluate(() => ({ box: Boolean(document.querySelector('.marquee-box')), body: /is-marquee/.test(document.body.className) }))
+  await page.mouse.up()
+  await wait(350)
+  const end78i = await gridSel78()
+  ok(
+    '78i 框选中按 Esc：拖动中实时选中已是前两格、有紫框；按 Esc → 框消失、选中还原成按下前那 1 张（第 6 格）；再松手仍不变',
+    base78i.length === 1 && mid78i.length === 2 && boxMid78i === true && JSON.stringify(esc78i) === JSON.stringify(base78i) && !boxEsc78i.box && !boxEsc78i.body && JSON.stringify(end78i) === JSON.stringify(base78i),
+    JSON.stringify({ base78i, mid78i, boxMid78i, esc78i, boxEsc78i, end78i }),
+  )
+
+  /* 78j 边界：从格子上按下不归框选（仍是单击选中、不出框）；空白处只动 2px（<4px 阈值）不起框也不改选择 */
+  const geo78j = await cellsGeo78()
+  const cell378j = geo78j[3]
+  await page.mouse.move(Math.round(cell378j.l + cell378j.w * 0.5), Math.round(cell378j.t + cell378j.h * 0.5))
+  await page.mouse.down()
+  await wait(150)
+  const onCell78j = await page.evaluate(() => ({ box: Boolean(document.querySelector('.marquee-box')), body: /is-marquee/.test(document.body.className) }))
+  await page.mouse.up()
+  await wait(400)
+  const afterClick78j = await gridSel78()
+  const sx78j = Math.round(geo78j[0].l - 3), sy78j = Math.round(geo78j[0].t + 8)
+  await page.mouse.move(sx78j, sy78j)
+  await page.mouse.down()
+  await page.mouse.move(sx78j + 2, sy78j + 2)
+  await wait(200)
+  const tiny78j = await page.evaluate(() => ({ box: Boolean(document.querySelector('.marquee-box')), body: /is-marquee/.test(document.body.className) }))
+  await page.mouse.up()
+  await wait(300)
+  const end78j = await gridSel78()
+  const id3_78j = await page.evaluate(() => [...document.querySelectorAll('.grid-cell')][3].getAttribute('data-entry-id'))
+  ok(
+    '78j 边界：在格子上按下不归框选（无紫框/无十字，松手仍=单击选中那 1 张）；空白处只拖 2px（<4px）不起框也不改选择',
+    !onCell78j.box && !onCell78j.body && afterClick78j.length === 1 && JSON.stringify(afterClick78j) === JSON.stringify([id3_78j]) &&
+      !tiny78j.box && !tiny78j.body && JSON.stringify(end78j) === JSON.stringify(afterClick78j),
+    JSON.stringify({ onCell78j, afterClick78j, id3_78j, tiny78j, end78j }),
+  )
+
+  /* 78k 文件夹主视图框选卡片：从顶部标题行按下往下拖过前两张卡片 → 选中的文件夹卡片=与矩形相交的卡片（拖动中实时高亮） */
+  await page.locator('.view-switch button', { hasText: '文件夹' }).click()
+  await wait(800)
+  await page.keyboard.press('Escape')
+  await wait(300)
+  const geo78k = await page.evaluate(() => {
+    const head = document.querySelector('.fv-head').getBoundingClientRect()
+    const cards = [...document.querySelectorAll('.folder-card')].map((c) => {
+      const r = c.getBoundingClientRect()
+      return { id: c.getAttribute('data-folder-id'), l: r.left, t: r.top, w: r.width, h: r.height }
+    })
+    return { head: { l: head.left, t: head.top, w: head.width, h: head.height }, cards }
+  })
+  const k0 = geo78k.cards[0], k1 = geo78k.cards[1]
+  const sx78k = Math.round(k0.l + 20)
+  const sy78k = Math.round(geo78k.head.t + geo78k.head.h * 0.5)
+  const ex78k = Math.round(k1.l + k1.w * 0.5)
+  const ey78k = Math.round(k1.t + k1.h * 0.5)
+  const exp78k = await hitIds78(sx78k, sy78k, ex78k, ey78k, '.folder-card')
+  await page.mouse.move(sx78k, sy78k)
+  await page.mouse.down()
+  await page.mouse.move(ex78k, ey78k, { steps: 8 })
+  await wait(350)
+  const mid78k = await page.evaluate(() => ({
+    box: Boolean(document.querySelector('.marquee-box[data-marquee="1"]')),
+    sel: [...document.querySelectorAll('.folder-card.is-selected')].map((x) => x.getAttribute('data-folder-id')),
+  }))
+  await page.mouse.up()
+  await wait(450)
+  const end78k = await cardSel78()
+  ok(
+    '78k 文件夹主视图框选卡片：从标题行按下往下拖过前两张卡片 → 拖动中有框、实时高亮的文件夹卡片=与矩形相交的卡片（2 张）；松手后选中保留',
+    geo78k.cards.length >= 2 && exp78k.length === 2 && mid78k.box && JSON.stringify(mid78k.sel) === JSON.stringify(exp78k) && JSON.stringify(end78k) === JSON.stringify(exp78k),
+    JSON.stringify({ exp78k, mid78k, end78k }),
+  )
+
+  /* 78l 进入文件夹后的图片网格同样支持框选（同一套 ImageGrid）；框完 Esc 退出回主视图 */
+  await page.locator(`.folder-card[data-folder-id="${k0.id}"]`).dblclick()
+  await wait(800)
+  const in78l = await page.evaluate(() => ({ back: Boolean(document.querySelector('.fv-back')), cells: document.querySelectorAll('.grid-cell').length }))
+  const geo78l = await page.evaluate(() =>
+    [...document.querySelectorAll('.grid-cell')].slice(0, 2).map((c) => {
+      const r = c.getBoundingClientRect()
+      return { l: r.left, t: r.top, w: r.width, h: r.height }
+    }),
+  )
+  const sx78l = Math.round(geo78l[0].l - 3), sy78l = Math.round(geo78l[0].t + 8)
+  const ex78l = Math.round(geo78l[1].l + geo78l[1].w * 0.5), ey78l = Math.round(geo78l[1].t + geo78l[1].h * 0.5)
+  const exp78l = await hitIds78(sx78l, sy78l, ex78l, ey78l, '.grid-cell')
+  await page.mouse.move(sx78l, sy78l)
+  await page.mouse.down()
+  await page.mouse.move(ex78l, ey78l, { steps: 6 })
+  await wait(250)
+  await page.mouse.up()
+  await wait(450)
+  const end78l = await gridSel78()
+  ok(
+    '78l 进入文件夹后的图片网格也能框选：在网格左留白拖过前两格 → 选中=相交的 2 张（与看图视图同一套行为）',
+    in78l.back && exp78l.length === 2 && JSON.stringify(end78l) === JSON.stringify(exp78l),
+    JSON.stringify({ in78l, exp78l, end78l }),
+  )
+  await page.locator('.fv-back').click()
+  await wait(500)
+  await page.keyboard.press('Escape')
+  await wait(250)
+  await page.evaluate(() => { window.__trashMutates = false })
 
   console.log('\n== 13. 控制台错误 ==')
 

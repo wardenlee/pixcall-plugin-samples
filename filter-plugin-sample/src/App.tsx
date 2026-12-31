@@ -352,6 +352,8 @@ export default function App() {
   const [folderDragIds, setFolderDragIds] = useState<string[] | null>(null)
   /** v0.7.67：文件夹拖到不允许的落点（自身/子夹/现父夹）时的原因 —— 不给高亮，提示条红底显示 */
   const [dragBlock, setDragBlock] = useState('')
+  /** v0.7.69：左侧树行「当前行」= 最近右键过的那一行（面板上细紫虚线框提示；没选中图/卡片时按 Delete 就删它里面当前命中的直接图） */
+  const [scopeRowCur, setScopeRowCur] = useState<string | null>(null)
   const [compareOpen, setCompareOpen] = useState<string[] | null>(null)
   /** v0.7.51：对比里「当前格」下标（null = 未点选；点某格后可滚轮/缩略图切换它的图） */
   const [compareActive, setCompareActive] = useState<number | null>(null)
@@ -695,6 +697,19 @@ export default function App() {
   const dragIdsRef = useRef<string[] | null>(null)
   /** v0.7.67：正在拖的文件夹 id 镜像（同上） */
   const folderDragIdsRef = useRef<string[] | null>(null)
+  /** v0.7.69：左侧树行「当前行」镜像（keydown 回调里读它，避免闭包过期） */
+  const scopeRowCurRef = useRef<string | null>(null)
+  useEffect(() => {
+    scopeRowCurRef.current = scopeRowCur
+  }, [scopeRowCur])
+  /* v0.7.69：切视图 / 进夹 / 改范围 / 选中了图片或打开了查看器 → 清掉左侧「当前行」
+     （Delete 以图片选中、文件夹卡片选中优先；范围一变，之前右键的那一行多半已不在视野/语境里） */
+  useEffect(() => {
+    setScopeRowCur(null)
+  }, [view, folderId, scope])
+  useEffect(() => {
+    if (selection.length > 0 || viewerIdx !== null) setScopeRowCur(null)
+  }, [selection, viewerIdx])
 
   const scoped = useMemo(() => filterByScope(fullData, scope, tree), [fullData, scope, tree])
 
@@ -1562,31 +1577,7 @@ export default function App() {
     [notify],
   )
 
-  /** v0.7.63：左侧范围面板的文件夹行右键 → 粘贴（移动）到该文件夹；v0.7.64 加重命名；v0.7.66 加「在资源管理器中显示」 */
-  const onScopeRowMenu = useCallback(
-    async (ev: ReactMouseEvent, id: string, name: string) => {
-      void ev
-      const n = cutIdsRef.current.length
-      const isRootRow = Boolean(id && rootFolderId && id === rootFolderId)
-      const pick = await showMenu([
-        /* v0.7.64：重命名（库根行没有这一项） */
-        ...(id && !isRootRow
-          ? [{ id: 'row.rename', label: `重命名「${name}」…`, accelerator: 'F2' } as { id: string; label: string; accelerator?: string }]
-          : []),
-        /* v0.7.66：在资源管理器中显示（定位这个文件夹；库根行 = 定位库根文件夹） */
-        ...(id ? [{ id: 'row.reveal', label: '在资源管理器中显示' } as { id: string; label: string }] : []),
-        {
-          id: 'row.paste',
-          label: n > 0 ? `粘贴（移动 ${n} 张）到「${name}」` : '粘贴（没有剪切的文件）',
-          enabled: n > 0 && Boolean(id),
-        },
-      ])
-      if (pick === 'row.rename') openFolderRename(id)
-      else if (pick === 'row.reveal') await revealFolderSafe(id)
-      else if (pick === 'row.paste') await pasteCutTo(id)
-    },
-    [pasteCutTo, openFolderRename, rootFolderId, revealFolderSafe],
-  )
+  /* （v0.7.69：`onScopeRowMenu` 挪到 trashTargets 之后定义 —— 见下面「左侧范围面板的文件夹行右键」） */
 
   /** 图片卡开始拖拽（ImageGrid 的 onDragStart 回调）：记下这次要拖的条目 id */
   const onEntryDragStart = useCallback((ids: string[]) => {
@@ -1764,6 +1755,18 @@ export default function App() {
   const clearFolderSelect = useCallback(() => {
     setFolderSel([])
     folderAnchorRef.current = null
+  }, [])
+
+  /* ══════════════ v0.7.69：框选（调用方 useMarquee 已按 替换/加选/减选 合并好最终集合） ══════════════ */
+  /** 看图视图 / 进入文件夹后的网格框选 → 整体替换图片选择；锚点放在第一个（之后 Shift+单击 从它量起） */
+  const applyBoxSelect = useCallback((ids: string[]) => {
+    setSelection(ids)
+    anchorRef.current = ids[0] ?? null
+  }, [])
+  /** 文件夹主视图框选卡片 → 整体替换文件夹选中；锚点放在第一个 */
+  const applyFolderBoxSelect = useCallback((ids: string[]) => {
+    setFolderSel(ids)
+    folderAnchorRef.current = ids[0] ?? null
   }, [])
 
   /* v0.7.48：排除模式（全库 − exclude）的显示：全库 − 名字 / 全库 − N 个文件夹 */
@@ -3086,6 +3089,25 @@ export default function App() {
     [busy, notify],
   )
 
+  /** v0.7.69：把若干文件夹卡片里的「当前命中图」移入回收站（右键菜单与 Delete 键共用；文件夹本身保留）。
+      v0.7.63 时这段写在 onFolderContextMenu 的 folder.trash 分支里；抽出来给「文件夹主视图选中卡片按 Delete」复用。 */
+  const trashFolderBuckets = useCallback(
+    async (targets: FolderBucket[]) => {
+      const fileIds = targets.flatMap((t) => t.entries.map((e) => e.id))
+      if (fileIds.length === 0) {
+        notify('选中的文件夹里当前没有命中图')
+        return
+      }
+      const names = targets.map((t) => t.name)
+      const head = names.length <= 3 ? names.join('、') : `${names.slice(0, 3).join('、')} 等 ${names.length} 个文件夹`
+      await trashTargets(fileIds, {
+        after: clearFolderSelect,
+        done: `已移入回收站：${fileIds.length} 张（来自 ${head}，文件夹本身保留；点右键「刷新」后从视图消失）`,
+      })
+    },
+    [clearFolderSelect, notify, trashTargets],
+  )
+
   /**
    * 删除 + 查看器自动翻页（v0.7.4）。
    *
@@ -3104,6 +3126,62 @@ export default function App() {
       else setViewerIdx(null)
     },
     [trashTargets, viewerIdx, activeList],
+  )
+
+  /**
+   * v0.7.63：左侧范围面板的文件夹行右键 → 粘贴（移动）到该文件夹；v0.7.64 加重命名；v0.7.66 加「在资源管理器中显示」；
+   * v0.7.69 加「移入回收站」（与右侧文件夹卡片同款：只删该文件夹里「当前筛选命中的直接图」，文件夹本身保留）。
+   * 同时把这一行记为「当前行」（面板上细紫虚线框）—— 之后按 Delete 就是删这一行的命中图。
+   * ★ 定义挪到 trashTargets 之后（原在 1566 行，依赖 trashTargets 会 TDZ，同 saveExpandedFolders 的坑）。
+   */
+  const onScopeRowMenu = useCallback(
+    async (ev: ReactMouseEvent, id: string, name: string) => {
+      void ev
+      const cutN = cutIdsRef.current.length
+      const isRootRow = Boolean(id && rootFolderId && id === rootFolderId)
+      // 该文件夹里当前筛选命中的「直接」图（与右侧同名卡片同源：parentId === 该夹 id）
+      const rowFileCount = id ? matchedEntries.reduce((acc, e) => ((e.parentId || '') === id ? acc + 1 : acc), 0) : 0
+      setScopeRowCur(id || null)
+      const pick = await showMenu([
+        /* v0.7.64：重命名（库根行没有这一项） */
+        ...(id && !isRootRow
+          ? [{ id: 'row.rename', label: `重命名「${name}」…`, accelerator: 'F2' } as { id: string; label: string; accelerator?: string }]
+          : []),
+        /* v0.7.66：在资源管理器中显示（定位这个文件夹；库根行 = 定位库根文件夹） */
+        ...(id ? [{ id: 'row.reveal', label: '在资源管理器中显示' } as { id: string; label: string }] : []),
+        {
+          id: 'row.paste',
+          label: cutN > 0 ? `粘贴（移动 ${cutN} 张）到「${name}」` : '粘贴（没有剪切的文件）',
+          enabled: cutN > 0 && Boolean(id),
+        },
+        /* v0.7.69：危险操作单独放最后（与右侧文件夹卡片菜单同一布局） */
+        { id: 'row-sep-trash', type: 'separator' as const },
+        {
+          id: 'row.trash',
+          label:
+            rowFileCount > 0
+              ? `把这 ${rowFileCount} 张移入回收站`
+              : '把这 0 张移入回收站（这个文件夹里当前没有命中图）',
+          accelerator: 'Delete',
+          enabled: rowFileCount > 0,
+        },
+      ])
+      if (pick === 'row.rename') openFolderRename(id)
+      else if (pick === 'row.reveal') await revealFolderSafe(id)
+      else if (pick === 'row.paste') await pasteCutTo(id)
+      else if (pick === 'row.trash') {
+        const ids = matchedEntries.filter((e) => (e.parentId || '') === id).map((e) => e.id)
+        if (ids.length === 0) {
+          notify('这个文件夹里当前没有命中图')
+          return
+        }
+        setScopeRowCur(null)
+        await trashTargets(ids, {
+          done: `已移入回收站：${ids.length} 张（来自 「${name}」，文件夹本身保留；点右键「刷新」后从视图消失）`,
+        })
+      }
+    },
+    [pasteCutTo, openFolderRename, rootFolderId, revealFolderSafe, matchedEntries, trashTargets],
   )
 
   /**
@@ -3534,14 +3612,10 @@ export default function App() {
 
         /* 危险操作 */
         if (pick === 'folder.trash') {
-          const names = targets.map((t) => t.name)
-          const head = names.length <= 3 ? names.join('、') : `${names.slice(0, 3).join('、')} 等 ${names.length} 个文件夹`
           // v0.7.5：不再弹确认框（与主界面一致，由 Pixcall 废纸篓兜底）；
           // 张数、来自哪几个夹、"只删图不删夹"全部写进事后提示，看提示不对就去废纸篓恢复。
-          await trashTargets(fileIds, {
-            after: clearFolderSelect,
-            done: `已移入回收站：${fileIds.length} 张（来自 ${head}，文件夹本身保留；点右键「刷新」后从视图消失）`,
-          })
+          // v0.7.69：抽成 trashFolderBuckets，与「文件夹主视图选中卡片按 Delete」共用同一路径
+          await trashFolderBuckets(targets)
           return
         }
         if (pick === 'folder.refresh') {
@@ -3577,6 +3651,8 @@ export default function App() {
       openFolderRename,
       // v0.7.66：右键「在资源管理器中显示」（定位文件夹）
       revealFolderSafe,
+      // v0.7.69：右键「移入回收站」抽成 trashFolderBuckets（与选中卡片按 Delete 共用）
+      trashFolderBuckets,
     ],
   )
 
@@ -4048,15 +4124,46 @@ export default function App() {
       }
       // Delete = 移入回收站（2026-12-02 v0.7.3）。菜单里那串 accelerator 只是显示，
       // 宿主不会替我们触发；真正让按键生效的是这里。确认框与菜单走同一条 trashTargets。
-      if ((e.key === 'Delete' || e.key === 'Del') && actTargets.length > 0) {
-        e.preventDefault()
-        // 已在回收站里的图不重复删（菜单里那一项是灰的，键盘也得保持一致）
-        if (viewerIdx !== null && actTargets.every((id) => trashedIds.includes(id))) {
-          notify('这张已经在回收站了（右键「刷新」可清理）')
+      // v0.7.69：新增两路作用对象（按优先级）——
+      //   ① 文件夹主视图选中卡片：删这批夹里的当前命中图（与右键「移入回收站」同路 trashFolderBuckets）
+      //   ② 左侧树行「当前行」（最近右键过的树行）：删该夹里当前命中的直接图
+      // 图片选中 / 查看器当前张仍按老优先级（actTargets 非空时先走它）。
+      if (e.key === 'Delete' || e.key === 'Del') {
+        if (folderViewRoot && folderSel.length > 0) {
+          e.preventDefault()
+          const targets = folderBuckets.filter((x) => folderSel.includes(x.id))
+          if (targets.length === 0) {
+            notify('选中的文件夹里当前没有命中图')
+            return
+          }
+          void trashFolderBuckets(targets)
           return
         }
-        void trashAndAdvance(actTargets)
-        return
+        if (actTargets.length > 0) {
+          e.preventDefault()
+          // 已在回收站里的图不重复删（菜单里那一项是灰的，键盘也得保持一致）
+          if (viewerIdx !== null && actTargets.every((id) => trashedIds.includes(id))) {
+            notify('这张已经在回收站了（右键「刷新」可清理）')
+            return
+          }
+          void trashAndAdvance(actTargets)
+          return
+        }
+        const curRow = scopeRowCurRef.current
+        if (curRow) {
+          e.preventDefault()
+          const ids = matchedEntries.filter((e) => (e.parentId || '') === curRow).map((e) => e.id)
+          if (ids.length === 0) {
+            notify('这个文件夹里当前没有命中图')
+            return
+          }
+          const nm = folders.find((f) => f.id === curRow)?.name ?? curRow
+          setScopeRowCur(null)
+          void trashTargets(ids, {
+            done: `已移入回收站：${ids.length} 张（来自 「${nm}」，文件夹本身保留；点右键「刷新」后从视图消失）`,
+          })
+          return
+        }
       }
       /* v0.7.16：看图（viewerIdx !== null）时不接 Esc。
        * 返回键已经挪到 ` 上，Esc 在插件里就只剩"清空选中"这一件事；
@@ -4071,6 +4178,8 @@ export default function App() {
           setCutIds([])
           notify('已取消剪切')
         }
+        // v0.7.69：Esc 同时清掉左侧树行「当前行」（细紫虚线框）
+        if (scopeRowCurRef.current != null) setScopeRowCur(null)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -4097,6 +4206,10 @@ export default function App() {
     openTagDialog,
     startCompare,
     trashAndAdvance,
+    // v0.7.69：Delete 也作用于文件夹卡片选中 / 左侧树行「当前行」
+    trashFolderBuckets,
+    trashTargets,
+    matchedEntries,
     activeList,
     trashedIds,
     notify,
@@ -4328,6 +4441,7 @@ export default function App() {
           onRowMenu={(ev, id, name) => void onScopeRowMenu(ev, id, name)}
           locateFolderId={locateImageFolderId}
           onRowDragStart={onScopeRowDragStart}
+          currentRowId={scopeRowCur}
         />
 
         <div className="metrics">
@@ -4616,6 +4730,8 @@ export default function App() {
               onFocusExit={focusMode === 'all' ? exitFocus : undefined}
               cutIds={cutIds}
               onEntryDragStart={onEntryDragStart}
+              /* v0.7.69：空白处拖矩形框选图片（替换 / Ctrl 加选 / Shift 减选） */
+              onBoxSelect={applyBoxSelect}
             />
           )}
         </div>
@@ -4664,6 +4780,9 @@ export default function App() {
               dropTargetFolderId={dragTarget}
               onEntryDragStart={onEntryDragStart}
               onFolderDragStart={onFolderDragStart}
+              /* v0.7.69：框选 —— 主视图框文件夹卡片 / 进入文件夹后的网格框图片 */
+              onEntryBoxSelect={applyBoxSelect}
+              onFolderBoxSelect={applyFolderBoxSelect}
             />
           )}
         </div>

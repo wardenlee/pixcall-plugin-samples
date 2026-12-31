@@ -53,6 +53,7 @@ export function ScopeControl({
   onRowMenu,
   locateFolderId = null,
   onRowDragStart,
+  currentRowId = null,
 }: {
   scope: Scope
   tree: FolderTree
@@ -115,6 +116,8 @@ export function ScopeControl({
   locateFolderId?: string | null
   /** v0.7.67：开始拖拽树里的某个文件夹行（一次拖一个；库根行不可拖） */
   onRowDragStart?: (id: string) => void
+  /** v0.7.69：左侧树行「当前行」id（最近右键过的行，Delete 键删它里面的命中图）→ 行上加细紫虚线框提示 */
+  currentRowId?: string | null
 }) {
   /** v0.7.67：这一下 mousedown 是否落在复选框/展开按钮/星标上（落上了就不起拖，免得点控件手一抖变成拖文件夹） */
   const rowDownCtrlRef = useRef(false)
@@ -499,11 +502,14 @@ export function ScopeControl({
     const isRootRow = !pinnedRow && rootFolderId !== null && r.depth === 0 && r.id === rootFolderId
     /* v0.7.66：看图定位到的图片所在夹（只标普通行，置顶块里的重复项不重复高亮） */
     const isLoc = !pinnedRow && locateFolderId !== null && locateFolderId === r.id
+    /* v0.7.69：左侧树行「当前行」= 最近右键过的那一行（Delete 键的作用对象；细紫虚线框提示，与定位橙色/勾选紫色填充区分） */
+    const isCurRow = !pinnedRow && currentRowId != null && currentRowId === r.id
     return (
       <div
         key={pinnedRow ? `pin-${r.id}` : r.id}
-        className={`folder-row-wrap${on ? ' on' : ''}${partial ? ' is-partial' : ''}${isExclRow ? ' is-excl' : ''}${pinnedRow ? ' is-pinned-row' : ''}${isRootRow ? ' is-root-fixed' : ''}${dropTargetFolderId === r.id ? ' is-drop-target' : ''}${isLoc ? ' is-located' : ''}`}
+        className={`folder-row-wrap${on ? ' on' : ''}${partial ? ' is-partial' : ''}${isExclRow ? ' is-excl' : ''}${pinnedRow ? ' is-pinned-row' : ''}${isRootRow ? ' is-root-fixed' : ''}${dropTargetFolderId === r.id ? ' is-drop-target' : ''}${isLoc ? ' is-located' : ''}${isCurRow ? ' is-current' : ''}`}
         data-located={isLoc ? '1' : undefined}
+        data-current-row={isCurRow ? '1' : undefined}
         data-partial={partial ? '1' : undefined}
         data-folder-id={pinnedRow ? undefined : r.id}
         data-drop-folder={r.id}

@@ -16,11 +16,12 @@
  *   普通单击 = 只选这一个；单击模式下顺带进夹（沿用老习惯），双击模式下双击进夹。
  */
 
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useRef } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { placeholderLabel, thumbUrl, type MediaEntry } from '../lib/media'
 import { FOLDER_DRAG_MIME, groupByFolder, type FolderBucket, type FolderTree } from '../lib/folders'
 import type { ClickMode } from '../lib/settings'
+import { MarqueeOverlay, useMarquee } from '../hooks/useMarquee'
 import { ImageGrid, type GridSize, type SelectMode } from './ImageViews'
 
 /**
@@ -76,6 +77,8 @@ export const FolderView = memo(function FolderView({
   dropTargetFolderId = null,
   onEntryDragStart,
   onFolderDragStart,
+  onEntryBoxSelect,
+  onFolderBoxSelect,
 }: {
   /** 当前命中的全部结果 */
   entries: MediaEntry[]
@@ -117,6 +120,10 @@ export const FolderView = memo(function FolderView({
   onEntryDragStart?: (ids: string[]) => void
   /** v0.7.67：开始拖拽文件夹卡片（拖已选中的卡片 = 整批已选文件夹；拖未选中的 = 只拖这一张；b.id 为空=库根散图，不可拖） */
   onFolderDragStart?: (ids: string[]) => void
+  /** v0.7.69：文件夹主视图框选卡片 → 回传最终的文件夹选择集合（替换/加选/减选已在组件里合并好） */
+  onFolderBoxSelect?: (ids: string[]) => void
+  /** v0.7.69：进入文件夹后的图片网格框选 → 回传最终的图片选择集合（透传 ImageGrid） */
+  onEntryBoxSelect?: (ids: string[]) => void
 }) {
   const buckets = useMemo(() => {
     let bs = groupByFolder(entries, tree)
@@ -139,6 +146,19 @@ export const FolderView = memo(function FolderView({
   }, [entries, tree, descOrder, folderRank])
 
   const inside = folderId === null ? null : buckets.find((b) => b.id === folderId)
+
+  /* v0.7.69：主视图框选文件夹卡片（在空白处按下拖矩形；从卡片上按下仍是点击/拖拽）。
+     hook 必须在下面所有 early-return 之前调用（hooks 数量不能随状态变）。 */
+  const fvScrollRef = useRef<HTMLDivElement>(null)
+  const marquee = useMarquee({
+    containerRef: fvScrollRef,
+    itemSelector: '.folder-card',
+    idAttr: 'data-folder-id',
+    keepEmptyId: true,
+    getBaseIds: () => selectedFolderIds,
+    onIds: (ids) => onFolderBoxSelect?.(ids),
+    enabled: Boolean(onFolderBoxSelect) && folderId === null,
+  })
 
   /* ── 进了文件夹，但筛选结果里已经没有这个夹（改了条件）→ 自动回主视图 ── */
   if (folderId !== null && !inside) {
@@ -178,6 +198,7 @@ export const FolderView = memo(function FolderView({
           onSelect={onSelect}
           onContextMenu={onContextMenu}
           onEntryDragStart={onEntryDragStart}
+          onBoxSelect={onEntryBoxSelect}
         />
       </div>
     )
@@ -194,7 +215,8 @@ export const FolderView = memo(function FolderView({
   const selCount = buckets.filter((b) => selSet.has(b.id)).length
 
   return (
-    <div className="grid-scroll fv-scroll">
+    <div className="grid-scroll fv-scroll" ref={fvScrollRef} onMouseDown={marquee.onMouseDown}>
+      <MarqueeOverlay box={marquee.box} />
       <div className="fv-head">
         <span>
           筛选结果分布在 <b>{buckets.length.toLocaleString()}</b> 个文件夹 · 共 {entries.length.toLocaleString()} 张

@@ -14,6 +14,7 @@ import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, 
 import { isAudio, isVideo, masterUrl, placeholderLabel, thumbUrl, type MediaEntry } from '../lib/media'
 import { WindowControls } from './WindowControls'
 import type { WindowStage } from '../hooks/useWindowStage'
+import { MarqueeOverlay, useMarquee } from '../hooks/useMarquee'
 import type { ClickMode } from '../lib/settings'
 
 export type GridSize = 's' | 'm' | 'l'
@@ -49,6 +50,7 @@ export const ImageGrid = memo(function ImageGrid({
   onContextMenu,
   onFocusExit,
   onEntryDragStart,
+  onBoxSelect,
 }: {
   entries: MediaEntry[]
   fileServer: string
@@ -88,11 +90,27 @@ export const ImageGrid = memo(function ImageGrid({
    * 不传则卡片不可拖（比如挑选单里如果将来不让拖）。
    */
   onEntryDragStart?: (ids: string[]) => void
+  /**
+   * v0.7.69：框选 —— 在空白处/格子间隙按下拖出矩形，把所有与矩形相交的格子选出来；
+   * 回传的是「最终选择集合」（已按 替换/加选/减选 与按下前快照合并好），调用方整体替换选择即可。
+   * 不传则本网格不支持框选（挑选单等）。
+   */
+  onBoxSelect?: (ids: string[]) => void
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null)
   const [limit, setLimit] = useState(PAGE)
   const [loaded, setLoaded] = useState<Record<string, true>>({})
   const [failed, setFailed] = useState<Record<string, true>>({})
+
+  /* v0.7.69：框选（见 hooks/useMarquee） */
+  const marquee = useMarquee({
+    containerRef: scrollerRef,
+    itemSelector: '.grid-cell',
+    idAttr: 'data-entry-id',
+    getBaseIds: () => selectedIds,
+    onIds: (ids) => onBoxSelect?.(ids),
+    enabled: Boolean(onBoxSelect),
+  })
 
   const pickSet = useMemo(() => new Set(pickIds), [pickIds])
   const trashSet = useMemo(() => new Set(trashedIds), [trashedIds])
@@ -140,7 +158,8 @@ export const ImageGrid = memo(function ImageGrid({
   )
 
   return (
-    <div className="grid-scroll" ref={scrollerRef} onScroll={onScroll}>
+    <div className="grid-scroll" ref={scrollerRef} onScroll={onScroll} onMouseDown={marquee.onMouseDown}>
+      <MarqueeOverlay box={marquee.box} />
       <div className="grid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${COL_W[size]}px, 1fr))` }}>
         {shown.map((e, i) => {
           const src = thumbUrl(fileServer, e)

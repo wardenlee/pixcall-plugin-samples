@@ -4548,3 +4548,37 @@ body {
 .drag-hint.is-block {
   background: #b3261e;
 }
+
+/* ══════════ v0.7.69：框选（看图视图网格 / 文件夹视图卡片；空白处拖矩形） ══════════ */
+.marquee-box {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  border: 1px solid #6e5df6;
+  border-radius: 2px;
+  background: rgba(110, 93, 246, 0.12);
+}
+/* 框选中（位移超过阈值才挂上）：整窗十字光标、禁止选中文字 */
+body.is-marquee,
+body.is-marquee * {
+  cursor: crosshair !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+/* ══════════ v0.7.69：左侧树行「当前行」（最近右键过的行；Delete 键删它里面的命中图） ══════════ */
+.folder-row-wrap.is-current {
+  outline: 1.5px dashed #6e5df6;
+  outline-offset: -1.5px;
+  border-radius: 6px;
+}
+.folder-row-wrap.is-current .folder-name {
+  color: #4a37c9;
+  font-weight: 700;
+}
+/* 框选拖动中：冻结工具栏高度（--marquee-tb-h 由 useMarquee 在按下时写入），
+   避免选中数变化让工具栏换行、把网格/卡片区中途下推导致拖框错位 */
+body.is-marquee .toolbar {
+  max-height: var(--marquee-tb-h, none);
+  overflow: hidden;
+}
