@@ -4468,3 +4468,26 @@ body {
   color: #80868b;
   font-size: 11.5px;
 }
+
+/* ══ v0.7.65：挑选单面板（连按两次 Q 弹出；布局沿用 .bpanel/.bp-*，这里只补状态记号与计数） ══ */
+.pp-mark {
+  flex: 0 0 16px;
+  width: 16px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 16px;
+  color: #9aa0a6;
+}
+.pp-row[data-pick-mark='all'] .pp-mark {
+  color: #1a7f37;
+}
+.pp-row[data-pick-mark='some'] .pp-mark {
+  color: #4a37c9;
+}
+.pp-nums {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pickpanel .bp-row.on {
+  background: #e9e7fd;
+}

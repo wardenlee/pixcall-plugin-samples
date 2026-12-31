@@ -10700,6 +10700,266 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     JSON.stringify(m72k.slice(0, 6)),
   )
 
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 73. v0.7.65：单选模式的方向键不再被「单选」勾选框的焦点吞掉
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 73. v0.7.65（单选后 ↑/↓ 不被勾选框焦点吞掉；文本输入框仍不抢） ==')
+  await page.evaluate(() => {
+    for (const k of ['settings', 'picklists', 'picklist', 'saved-filter', 'saved-scope', 'recent-tags', 'folder-impressions', 'last-error', 'recent-pick-lists']) {
+      localStorage.removeItem('__pc_store__:' + k)
+    }
+    localStorage.setItem('__pc_store__:settings', JSON.stringify({
+      scopePin: true,
+      scopePinViews: { filter: true, grid: true, viewer: false, folders: true, picks: false },
+      scopePinSide: 'left',
+      startView: 'filter',
+    }))
+    // v0.7.65：§74 挑选单面板用 —— 3 个挑选单；pl3 预置第 1 张的 id（验 ◐ 部分在内）
+    localStorage.setItem('__pc_store__:picklists', JSON.stringify({
+      activeId: 'pl1',
+      lists: [
+        { id: 'pl1', name: '挑选单', ids: [] },
+        { id: 'pl2', name: '待定', ids: [] },
+        { id: 'pl3', name: '返工', ids: ['651000000000000000'] },
+      ],
+      shown: ['pl1'],
+    }))
+  })
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.getByRole('button', { name: '扫描', exact: true }).click()
+  await page.waitForFunction(() => /扫描完成|缓存已保存|缓存保存失败/.test(document.body.innerText), null, { timeout: 20000 })
+  await wait(500)
+  const single73 = page.locator('.scope-bulk-row input[data-single="1"]')
+  /* 常驻面板下没有 .scope-main（v0.7.27 起常驻时收起顶栏那个按钮）→ 范围状态一律读 saved-scope */
+  const scopeSaved73 = () => page.evaluate(() => { try { return JSON.parse(String(window.__readKey('saved-scope') || 'null')) } catch { return null } })
+  const isAll73 = (sc) => !sc || sc.kind !== 'folders'
+
+  /* 73a 文本输入框（标签搜索框）里按 ↓ 仍不抢：范围不动 */
+  await single73.check()
+  await wait(300)
+  const sc73a0 = JSON.stringify(await scopeSaved73())
+  await page.locator('[data-role="tag-search"]').click()
+  await wait(200)
+  await page.keyboard.press('ArrowDown')
+  await wait(350)
+  const sc73a1 = JSON.stringify(await scopeSaved73())
+  const act73a = await page.evaluate(() => {
+    const a = document.activeElement
+    return { cls: a ? String(a.className || '') : '', isTagSearch: Boolean(a && a.getAttribute && a.getAttribute('data-role') === 'tag-search') }
+  })
+  ok(
+    '73a 焦点在真正的文本输入框（标签搜索框）里按 ↓：范围不变（不抢输入框的方向键）',
+    sc73a1 === sc73a0 && act73a.isTagSearch,
+    JSON.stringify({ before: sc73a0, after: sc73a1, act: act73a }),
+  )
+
+  /* 73b 切到文件夹视图：点「单选」勾选框（焦点停在 checkbox 上、**不手动 blur**）直接按 ↓ 就能切 */
+  await page.locator('.view-switch button', { hasText: '文件夹' }).click()
+  await wait(800)
+  await single73.uncheck()
+  await wait(200)
+  await single73.check()
+  await wait(250)
+  const focus73 = await page.evaluate(() => {
+    const a = document.activeElement
+    return { tag: a ? a.tagName : '', single: Boolean(a && a.getAttribute && a.getAttribute('data-single') === '1') }
+  })
+  const ss73b0 = await scopeSaved73()
+  await page.keyboard.press('ArrowDown')
+  await wait(400)
+  const ss73b1 = await scopeSaved73()
+  await page.keyboard.press('ArrowDown')
+  await wait(400)
+  const ss73b2 = await scopeSaved73()
+  ok(
+    '73b 「单选」勾选框获得焦点（未 blur）直接按 ↓：立刻切到第 1 个文件夹（含子树时 f1 的 ids=[f1,f1a]）；再按 ↓ 换到下一个（f2）',
+    focus73.single && isAll73(ss73b0) && ss73b1 && ss73b1.kind === 'folders' && (ss73b1.ids || []).length >= 1 && ss73b1.ids[0] === 'f1' &&
+      ss73b2 && ss73b2.kind === 'folders' && (ss73b2.ids || []).length >= 1 && ss73b2.ids[0] === 'f2',
+    JSON.stringify({ focus: focus73, s0: ss73b0, s1: ss73b1, s2: ss73b2 }),
+  )
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 74. v0.7.65：连按两次 Q 弹挑选单面板（撤销第一次 Q / ✓◐○ / ↑↓ Enter / 搜索 / 新建 / 最近 / Esc）
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 74. v0.7.65（连按两次 Q 弹挑选单面板：撤销第一次 Q / ✓◐○ / ↑↓ Enter / 搜索 / 新建 / 最近 / Esc） ==')
+  /* 回全库 + 切看图 + 选前 2 张（id …000 / …001） */
+  await single73.uncheck().catch(() => {})
+  await wait(200)
+  await page.locator('[data-scope-all="1"]').first().click()
+  await wait(400)
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(800)
+  await page.locator('.grid-cell').nth(0).click()
+  await wait(150)
+  await page.locator('.grid-cell').nth(1).click({ modifiers: ['Control'] })
+  await wait(300)
+  const sel74 = await page.evaluate(() => [...document.querySelectorAll('.grid-cell.is-selected')].map((c) => c.getAttribute('data-entry-id')).sort())
+  const readPick74 = async () => page.evaluate(() => { try { return JSON.parse(String(window.__readKey('picklists') || 'null')) } catch { return null } })
+  const pickIds74 = (st, id) => { const l = st && Array.isArray(st.lists) ? st.lists.find((x) => x.id === id) : null; return l ? l.ids.slice().sort() : null }
+  const panelOpen74 = () => page.locator('[data-pick-panel="1"]').count()
+  const panelRows74 = () => page.evaluate(() => [...document.querySelectorAll('[data-pick-panel="1"] [data-pick-id]')].map((el) => ({ id: el.getAttribute('data-pick-id'), mark: el.getAttribute('data-pick-mark'), text: el.innerText, on: el.classList.contains('on') })))
+  const toast74 = () => page.evaluate(() => (document.querySelector('.toast') || {}).innerText || '')
+  /* 连按两次 Q 打开面板；打开后把鼠标挪到左上角 —— 面板刚好出现在鼠标下面时 mouseenter 会把高亮行带到鼠标那行
+     （与看板面板同样的 hover 跟随），不挪走的话 74c 的 ↓ 起点就不是第一行了 */
+  const qq74 = async () => { await page.mouse.move(4, 4); await wait(60); await page.keyboard.press('q'); await wait(80); await page.keyboard.press('q'); await wait(600) }
+  ok('74 前置：范围=全库、选中前 2 张（…000 / …001）', isAll73(await scopeSaved73()) && sel74.join(',') === '651000000000000000,651000000000000001', JSON.stringify({ sel74, scope: await scopeSaved73() }))
+
+  /* 74a 单击 Q：照旧加入当前单 pl1 */
+  await wait(600)
+  await page.keyboard.press('q')
+  await wait(450)
+  const st74a = await readPick74()
+  const toast74a = await toast74()
+  ok(
+    '74a 单击 Q：照旧把这 2 张加入当前挑选单（pl1），不弹面板；toast「已加入挑选单：2 张」',
+    st74a.activeId === 'pl1' && pickIds74(st74a, 'pl1').join(',') === '651000000000000000,651000000000000001' && (await panelOpen74()) === 0 && /已加入挑选单：2 张/.test(toast74a),
+    JSON.stringify({ active: st74a.activeId, pl1: pickIds74(st74a, 'pl1'), toast74a, panel: await panelOpen74() }),
+  )
+
+  /* 74b 连按两次 Q：第一次（会整批移出 pl1）被精确撤销 + 弹面板 */
+  await wait(600)
+  await qq74()
+  const st74b = await readPick74()
+  const rows74b = await panelRows74()
+  const head74b = await page.evaluate(() => {
+    const p = document.querySelector('[data-pick-panel="1"]')
+    return p ? { target: (p.querySelector('.bp-target') || {}).innerText || '', search: Boolean(p.querySelector('[data-pick-search]')) } : null
+  })
+  const toast74b = await toast74()
+  const row74b = (id) => rows74b.find((r) => r.id === id) || { mark: '?', text: '' }
+  ok(
+    '74b 连按两次 Q：第一次 Q 的「移出」被精确撤销（pl1 仍 2 张）、toast 收掉、弹出挑选单面板：这批 2 张、3 行带 ✓/○/◐ 与「共 N 张 · 已在内 M 张」',
+    st74b.activeId === 'pl1' && pickIds74(st74b, 'pl1').join(',') === '651000000000000000,651000000000000001' && head74b !== null && head74b.search && /这批 2 张/.test(head74b.target) && rows74b.length === 3 &&
+      row74b('pl1').mark === 'all' && /共 2 张 · 已在内 2 张/.test(row74b('pl1').text) &&
+      row74b('pl2').mark === 'none' && /共 0 张 · 已在内 0 张/.test(row74b('pl2').text) &&
+      row74b('pl3').mark === 'some' && /共 1 张 · 已在内 1 张/.test(row74b('pl3').text) &&
+      toast74b === '',
+    JSON.stringify({ pl1: pickIds74(st74b, 'pl1'), rows: rows74b.map((r) => [r.id, r.mark, r.text.replace(/\n/g, ' ')]), toast74b, head: head74b }),
+  )
+
+  /* 74c ↓ 选第二个单 + Enter：加入「待定」，当前单不变 */
+  await page.keyboard.press('ArrowDown')
+  await wait(200)
+  const on74c = await panelRows74()
+  await page.keyboard.press('Enter')
+  await wait(600)
+  const st74c = await readPick74()
+  const toast74c = await toast74()
+  ok(
+    '74c 面板里 ↓ 把高亮移到第 2 个单（待定）、Enter：2 张加入「待定」并关面板；当前挑选单仍是 pl1（面板不改当前单）',
+    on74c.filter((r) => r.on).length === 1 && on74c.find((r) => r.on).id === 'pl2' && (await panelOpen74()) === 0 &&
+      pickIds74(st74c, 'pl2').join(',') === '651000000000000000,651000000000000001' && st74c.activeId === 'pl1' && /已加入「待定」：2 张/.test(toast74c),
+    JSON.stringify({ on: on74c.filter((r) => r.on).map((r) => r.id), pl2: pickIds74(st74c, 'pl2'), active: st74c.activeId, toast74c, panel: await panelOpen74() }),
+  )
+
+  /* 74d 再开：pl1/pl2 ✓、pl3 ◐；↓↓ 到「返工」Enter（部分在内→补齐） */
+  await qq74()
+  const rows74d = await panelRows74()
+  await page.keyboard.press('ArrowDown')
+  await wait(120)
+  await page.keyboard.press('ArrowDown')
+  await wait(200)
+  const on74d = await panelRows74()
+  await page.keyboard.press('Enter')
+  await wait(600)
+  const st74d = await readPick74()
+  const toast74d = await toast74()
+  ok(
+    '74d 再开面板：pl1/pl2 都是 ✓、pl3 是 ◐；↓↓ 高亮「返工」Enter（部分在内 → 补齐）：pl3 变 2 张、当前单仍 pl1',
+    rows74d.length === 3 && rows74d.find((r) => r.id === 'pl1').mark === 'all' && rows74d.find((r) => r.id === 'pl2').mark === 'all' && rows74d.find((r) => r.id === 'pl3').mark === 'some' &&
+      on74d.filter((r) => r.on).length === 1 && on74d.find((r) => r.on).id === 'pl3' &&
+      pickIds74(st74d, 'pl3').join(',') === '651000000000000000,651000000000000001' && st74d.activeId === 'pl1' && /已加入「返工」：2 张/.test(toast74d),
+    JSON.stringify({ marks: rows74d.map((r) => [r.id, r.mark]), on: on74d.filter((r) => r.on).map((r) => r.id), pl3: pickIds74(st74d, 'pl3'), toast74d }),
+  )
+
+  /* 74e 全在的单（返工）Enter = 整批移出 */
+  await qq74()
+  const rows74e = await panelRows74()
+  await page.keyboard.press('ArrowDown')
+  await wait(120)
+  await page.keyboard.press('ArrowDown')
+  await wait(200)
+  await page.keyboard.press('Enter')
+  await wait(600)
+  const st74e = await readPick74()
+  const toast74e = await toast74()
+  ok(
+    '74e 全在的单（返工，✓）按 Enter = 整批移出：pl3 清空、toast「已从「返工」移除：2 张」，pl1/pl2 不动',
+    rows74e.find((r) => r.id === 'pl3').mark === 'all' && pickIds74(st74e, 'pl3').length === 0 && pickIds74(st74e, 'pl1').length === 2 && pickIds74(st74e, 'pl2').length === 2 && /已从「返工」移除：2 张/.test(toast74e),
+    JSON.stringify({ marks: rows74e.map((r) => [r.id, r.mark]), pl3: pickIds74(st74e, 'pl3'), toast74e }),
+  )
+
+  /* 74f 搜索过滤 + Esc 关闭不写库 */
+  await qq74()
+  await page.locator('[data-pick-search]').fill('返工')
+  await wait(350)
+  const rows74f = await panelRows74()
+  await page.keyboard.press('Escape')
+  await wait(400)
+  const st74f = await readPick74()
+  ok(
+    '74f 面板搜索框输入「返工」→ 列表只剩 1 行（返工）；Esc 关面板、不写库（pl3 仍 0 张、当前单仍 pl1）',
+    (await panelOpen74()) === 0 && rows74f.length === 1 && rows74f[0].id === 'pl3' && pickIds74(st74f, 'pl3').length === 0 && st74f.activeId === 'pl1',
+    JSON.stringify({ rows74f: rows74f.map((r) => r.id), panel: await panelOpen74(), pl3: pickIds74(st74f, 'pl3') }),
+  )
+
+  /* 74g 新建挑选单（默认名 → 改成 新单甲）→ 成为当前单并加入 2 张 */
+  await wait(500)
+  await qq74()
+  await page.locator('[data-pick-newbtn]').click()
+  await wait(400)
+  const newDefault74 = await page.evaluate(() => (document.querySelector('[data-pick-new-name]') || {}).value ?? null)
+  await page.locator('[data-pick-new-name]').fill('新单甲')
+  await page.keyboard.press('Enter')
+  await wait(700)
+  const st74g = await readPick74()
+  const toast74g = await toast74()
+  const recent74g = await page.evaluate(() => { try { return JSON.parse(String(window.__readKey('recent-pick-lists') || '[]')) } catch { return [] } })
+  ok(
+    '74g 「＋ 新建挑选单…」：默认名「挑选单 4」→ 改成「新单甲」回车：新建 pl4 且成为当前单（并排只显示它）、这 2 张已加入、toast 写明、面板关闭',
+    newDefault74 === '挑选单 4' && st74g.activeId === 'pl4' && Array.isArray(st74g.shown) && st74g.shown.join(',') === 'pl4' &&
+      pickIds74(st74g, 'pl4').join(',') === '651000000000000000,651000000000000001' &&
+      (st74g.lists || []).some((l) => l.id === 'pl4' && l.name === '新单甲') &&
+      /已新建挑选单「新单甲」并加入 2 张/.test(toast74g) && (await panelOpen74()) === 0 &&
+      recent74g.length > 0 && recent74g[0].id === 'pl4',
+    JSON.stringify({ newDefault74, active: st74g.activeId, shown: st74g.shown, lists: (st74g.lists || []).map((l) => [l.id, l.name, l.ids.length]), toast74g, recent74g }),
+  )
+
+  /* 74h 最近栏 + 点最近行（待定，全在→移出） */
+  await wait(500)
+  await qq74()
+  const rec74h = await page.evaluate(() => [...document.querySelectorAll('[data-pick-panel="1"] [data-pick-recent]')].map((el) => ({ id: el.getAttribute('data-pick-recent'), mark: el.getAttribute('data-pick-mark') })))
+  await page.locator('[data-pick-panel="1"] [data-pick-recent="pl2"]').click()
+  await wait(600)
+  const st74h = await readPick74()
+  const toast74h = await toast74()
+  ok(
+    '74h 面板左栏「最近」按最近加过图的顺序列（第 1 个 = 刚新建的 pl4）；点「待定」行（全在 → 移出）：pl2 清空、面板关闭、pl1/pl4 不动',
+    rec74h.length >= 3 && rec74h[0].id === 'pl4' && rec74h.find((r) => r.id === 'pl2').mark === 'all' &&
+      pickIds74(st74h, 'pl2').length === 0 && pickIds74(st74h, 'pl1').length === 2 && pickIds74(st74h, 'pl4').length === 2 &&
+      /已从「待定」移除：2 张/.test(toast74h) && (await panelOpen74()) === 0,
+    JSON.stringify({ rec74h, pl2: pickIds74(st74h, 'pl2'), active: st74h.activeId, toast74h, panel: await panelOpen74() }),
+  )
+
+  /* 74i 没选图连按两次 Q：只提示「先选几张图…」、不弹面板 */
+  await page.locator('.grid-cell').nth(0).click({ modifiers: ['Control'] })
+  await wait(150)
+  await page.locator('.grid-cell').nth(1).click({ modifiers: ['Control'] })
+  await wait(250)
+  const sel74i = await page.evaluate(() => document.querySelectorAll('.grid-cell.is-selected').length)
+  await page.keyboard.press('q')
+  await wait(80)
+  await page.keyboard.press('q')
+  await wait(450)
+  const toast74i = await toast74()
+  ok(
+    '74i 没选图连按两次 Q：只提示「先选几张图…」、不弹面板',
+    sel74i === 0 && (await panelOpen74()) === 0 && /先选几张图/.test(toast74i),
+    JSON.stringify({ sel74i, panel: await panelOpen74(), toast74i }),
+  )
+
   console.log('\n== 13. 控制台错误 ==')
 
 

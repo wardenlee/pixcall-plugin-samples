@@ -1037,6 +1037,269 @@ export function BoardDialog({
   )
 }
 
+/* ══════════════ 挑选单面板（v0.7.65：连按两次 Q 弹出，形式照搬看板面板） ══════════════
+ *
+ * 用户要的：连按 2 次 Q 弹出一个挑选单面板，「面板形式与按 B 弹出的看板面板一样」，
+ * 好在面板里快速自由选择要把这批图放进哪个挑选单（不改变「当前挑选单」）。
+ *
+ * 与 BoardDialog 的差别（三个，其余照搬）：
+ *   · 数据全在本地（pickLists），没有 loading / 没有宿主端搜索 —— 过滤由 App 算好传 rows；
+ *   · 每行前面有状态记号：✓ 全在（Enter = 移出）/ ◐ 部分在内（Enter = 补齐）/ ○ 不在（Enter = 加入），
+ *     与右键「挑选单」子菜单、数字键 1–9 同一口径（v0.7.45 用户确认的"翻转"语义）；
+ *   · 底部「＋ 新建挑选单…」→ 输入名字 → 新建（成为当前单）并把这批图加进去；满 20 个时置灰。
+ * 注意：面板打开时 App 的全局快捷键都被挡住（见 App 的 keydown 守卫），Enter/Esc/↑↓ 只在本面板里生效。
+ */
+
+export interface PickPanelRow {
+  id: string
+  name: string
+  /** 该挑选单总张数 */
+  total: number
+  /** 这批图里已在该单的张数 */
+  inCount: number
+}
+
+/** 状态记号：全在 / 部分 / 不在（批次为空时一律算「不在」） */
+export function pickPanelMark(r: { inCount: number }, count: number): 'all' | 'some' | 'none' {
+  if (count > 0 && r.inCount >= count) return 'all'
+  return r.inCount > 0 ? 'some' : 'none'
+}
+
+const MARK_CHAR: Record<'all' | 'some' | 'none', string> = { all: '✓', some: '◐', none: '○' }
+
+export function PickPanelDialog({
+  count,
+  rows,
+  recent,
+  query,
+  busy,
+  mode,
+  defaultName,
+  canCreate,
+  onQuery,
+  onPick,
+  onNew,
+  onCancel,
+  onModeChange,
+}: {
+  /** 这批图有几张（面板右上角与状态记号用） */
+  count: number
+  /** 全部挑选单（已按 query 过滤，App 算好） */
+  rows: PickPanelRow[]
+  /** 「最近」栏：最近往里面加过图的挑选单（行数据同 rows，顺序 = 最近优先；不过滤） */
+  recent: PickPanelRow[]
+  query: string
+  busy: boolean
+  mode: 'pick' | 'new'
+  /** 新建态输入框的默认名（如「挑选单 4」） */
+  defaultName: string
+  /** 还能不能再建（< 20 个） */
+  canCreate: boolean
+  onQuery: (q: string) => void
+  /** 点了某一行：翻转（全在→移出 / 否则加入），然后关面板（App 负责） */
+  onPick: (listId: string) => void
+  onNew: (name: string) => void
+  onCancel: () => void
+  onModeChange: (m: 'pick' | 'new') => void
+}) {
+  const [name, setName] = useState(defaultName)
+  const [active, setActive] = useState<string | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+
+  /* 焦点行跟着数据走：过滤后原选中还在就留，不在就落第一个（与看板面板一致） */
+  useEffect(() => {
+    setActive((prev) => (prev && rows.some((r) => r.id === prev) ? prev : (rows[0]?.id ?? null)))
+  }, [rows])
+
+  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const tagName = (e.target as HTMLElement | null)?.tagName
+    const inInput = tagName === 'INPUT' || tagName === 'TEXTAREA'
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      onCancel()
+      return
+    }
+    if (mode === 'new') return // 新建态的 Enter/Esc 交给输入框自己
+    if (e.key === '/' && !inInput) {
+      e.preventDefault()
+      listRef.current?.parentElement?.querySelector<HTMLInputElement>('.bp-search')?.focus()
+      return
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (rows.length === 0) return
+      e.preventDefault()
+      const i = rows.findIndex((r) => r.id === active)
+      const n = e.key === 'ArrowDown' ? (i + 1) % rows.length : (i - 1 + rows.length) % rows.length
+      const id = rows[n].id
+      setActive(id)
+      listRef.current?.querySelector<HTMLElement>(`[data-pick-id="${id}"]`)?.scrollIntoView({ block: 'nearest' })
+      return
+    }
+    if (e.key === 'Enter' && active) {
+      e.preventDefault()
+      onPick(active)
+    }
+  }
+
+  const rowTip = (r: PickPanelRow) =>
+    `共 ${r.total} 张 · 这批已在内 ${r.inCount} 张（Enter / 单击 = 切换：全在→移出，否则加入）`
+
+  return (
+    <div className="diag-mask" onClick={onCancel}>
+      <div
+        className="diag dialog bpanel pickpanel"
+        data-pick-panel="1"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={onKey}
+        role="dialog"
+        aria-label="加入挑选单"
+        tabIndex={-1}
+      >
+        <div className="bp-head">
+          <input
+            className="bp-search"
+            data-pick-search="1"
+            placeholder="搜索挑选单"
+            value={query}
+            autoFocus
+            onChange={(e) => onQuery(e.target.value)}
+          />
+          <span className="bp-target">这批 {count} 张</span>
+        </div>
+
+        {mode === 'pick' ? (
+          <div className="bp-body">
+            <div className="bp-col bp-recent">
+              <div className="bp-col-title">最近</div>
+              {recent.length === 0 ? (
+                <div className="bp-empty">还没有用过 —— 加过一次就会出现在这儿</div>
+              ) : (
+                <div className="bp-recent-list">
+                  {recent.map((r) => {
+                    const mk = pickPanelMark(r, count)
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        className="bp-recent-row pp-row"
+                        data-pick-recent={r.id}
+                        data-pick-mark={mk}
+                        disabled={busy}
+                        onClick={() => onPick(r.id)}
+                        title={`挑选单 id ${r.id}`}
+                      >
+                        <span className="pp-mark">{MARK_CHAR[mk]}</span>
+                        <span className="bp-name">{r.name}</span>
+                        <span className="bp-num pp-nums">
+                          {r.inCount}/{r.total}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="bp-col bp-all">
+              <div className="bp-col-title">
+                {query.trim() ? `搜索「${query.trim()}」` : '全部挑选单'}
+                <span className="bp-n">{rows.length}</span>
+              </div>
+              <div className="bp-list" ref={listRef}>
+                {rows.length === 0 ? (
+                  <div className="bp-empty">
+                    {query.trim() ? '没有名字匹配的挑选单 —— 换个词，或者新建一个' : '还没有挑选单 —— 点下面「＋ 新建挑选单…」'}
+                  </div>
+                ) : (
+                  rows.map((r) => {
+                    const mk = pickPanelMark(r, count)
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        data-pick-id={r.id}
+                        data-pick-mark={mk}
+                        className={`bp-row pp-row${r.id === active ? ' on' : ''}`}
+                        disabled={busy}
+                        onMouseEnter={() => setActive(r.id)}
+                        onClick={() => onPick(r.id)}
+                        title={rowTip(r)}
+                      >
+                        <span className="pp-mark">{MARK_CHAR[mk]}</span>
+                        <span className="bp-name">{r.name}</span>
+                        <span className="bp-num pp-nums">
+                          共 {r.total} 张 · 已在内 {r.inCount} 张
+                        </span>
+                      </button>
+                    )
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="bp-new">
+            <div className="dlg-sec-title">新建挑选单（并把这 {count} 张加进去）</div>
+            <input
+              className="input"
+              data-pick-new-name="1"
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && name.trim() && !busy && canCreate) onNew(name.trim())
+                if (e.key === 'Escape') onCancel()
+              }}
+            />
+            <div className="dlg-note">
+              新挑选单会成为「当前挑选单」（以后单按 Q 也能继续往它里加 / 移出）；不改变库里的文件。
+            </div>
+            <div className="bp-new-actions">
+              <button type="button" className="btn" onClick={() => onModeChange('pick')}>
+                返回列表
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                data-pick-new-ok="1"
+                disabled={!name.trim() || busy || !canCreate}
+                onClick={() => onNew(name.trim())}
+              >
+                {busy ? '创建中…' : '创建并加入'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="bp-foot">
+          {mode === 'pick' ? (
+            <span className="bp-keys">
+              <kbd>↑</kbd>
+              <kbd>↓</kbd> 选择 · <kbd>Enter</kbd> 切换（全在→移出） · <kbd>/</kbd> 搜索 · <kbd>Esc</kbd> 关闭
+            </span>
+          ) : (
+            <span className="bp-keys">
+              <kbd>Enter</kbd> 创建 · <kbd>Esc</kbd> 关闭
+            </span>
+          )}
+          {mode === 'pick' && (
+            <button
+              type="button"
+              className="btn bp-newbtn"
+              data-pick-newbtn="1"
+              disabled={!canCreate}
+              onClick={() => onModeChange('new')}
+              title={canCreate ? '新建一个挑选单并把这批图加进去' : '最多 20 个挑选单（先删一个再建）'}
+            >
+              ＋ 新建挑选单…
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /* ══════════════ 重命名文件夹（v0.7.64） ══════════════
  *
  * 入口：文件夹卡片右键 / 左侧文件夹行右键 / 文件夹主视图选中 1 个夹按 F2。

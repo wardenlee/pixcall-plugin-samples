@@ -640,7 +640,15 @@ export function ScopeControl({
       const el = e.target as HTMLElement | null
       const tag = el?.tagName
       const inScopeSearch = Boolean(el && el.classList.contains('scope-search'))
-      if (!inScopeSearch && (tag === 'INPUT' || tag === 'TEXTAREA' || el?.isContentEditable)) return
+      /* ★ v0.7.65 修：以前把所有 INPUT 都当「正在打字」→ 点「单选」勾选框后焦点正停在这个 checkbox 上，
+         ↑/↓ 被这里吞掉，要先点三横线图标把焦点挪到按钮上才灵。只让路给真正的文本输入框；
+         checkbox / radio / 按钮类 input 不算（焦点在它们上面时方向键本来就无意义）。 */
+      const inputType = tag === 'INPUT' ? String((el as HTMLInputElement).type || 'text').toLowerCase() : ''
+      const isTextEntry =
+        tag === 'TEXTAREA' ||
+        Boolean(el?.isContentEditable) ||
+        (tag === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'file', 'color', 'image'].includes(inputType))
+      if (!inScopeSearch && isTextEntry) return
       if (treeRowsShown.length === 0) return
       e.preventDefault()
       stepFolderNav(e.key === 'ArrowDown' ? 1 : -1)

@@ -45,12 +45,14 @@ import {
   activePickListOf,
   addIdsToPickList,
   addPickList,
+  addPickListNamed,
   clearPickList,
   defaultPickStore,
   deletePickList,
   focusPickList,
   MAX_PICK_LISTS,
   migratePickStore,
+  nextPickListId,
   nextPickListName,
   normalizePickStore,
   removeIdsFromPickList,
@@ -68,7 +70,15 @@ import { formatTagClipboard, parseTagClipboard } from './lib/tagClipboard'
 import { FilterList } from './components/FilterList'
 import { FolderView, type FolderSelectHandler } from './components/FolderView'
 import { PickList } from './components/PickList'
-import { BoardDialog, FolderRenameDialog, TagDialog, TagHygieneDialog, type HygieneResult } from './components/Dialogs'
+import {
+  BoardDialog,
+  FolderRenameDialog,
+  PickPanelDialog,
+  TagDialog,
+  TagHygieneDialog,
+  type HygieneResult,
+  type PickPanelRow,
+} from './components/Dialogs'
 import { CapProbe } from './components/CapProbe'
 import { ScopeControl } from './components/ScopeControl'
 import { SettingsPanel } from './components/SettingsPanel'
@@ -111,6 +121,12 @@ import {
   type TagSortState,
 } from './lib/tagSort'
 import { bumpRecent, loadRecentTags, resolveRecent, saveRecentTags } from './lib/recentTags'
+import {
+  bumpRecentPickIn,
+  loadRecentPickLists,
+  saveRecentPickLists,
+  type RecentPickHit,
+} from './lib/recentPicks'
 import { buildEntryMenu, buildFolderMenu, buildViewerMenu, showMenu, type PickTargetInfo } from './lib/entryMenu'
 import {
   addEntriesToBoard,
@@ -144,6 +160,16 @@ import type { FolderInfo, MediaEntry, Scope } from './lib/media'
 type Phase = 'loading' | 'ready' | 'error'
 /** v0.5.0：四视图 —— 筛选 / 看图（全量结果）/ 文件夹（按结果所在文件夹）/ 挑选单（手动挑的） */
 type View = 'filter' | 'grid' | 'folders' | 'picks'
+
+/** v0.7.65：连按两次 Q 的判定窗口（毫秒）。窗口内再按一次 Q = 连按（撤销第一次并弹挑选单面板） */
+const DOUBLE_Q_MS = 450
+
+/** 两个 id 列表是否同一批（不看顺序） */
+function sameIdBatch(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false
+  const set = new Set(a)
+  return b.every((x) => set.has(x))
+}
 
 const SAVED_FILTER_KEY = 'saved-filter'
 const SAVED_SCOPE_KEY = 'saved-scope'
@@ -364,6 +390,13 @@ export default function App() {
   const [allBoards, setAllBoards] = useState<BoardOption[]>([])
   /** 插件自己记的「最近用过」（SDK 没有这个字段，只能自己记 id + 时间） */
   const [recentBoards, setRecentBoards] = useState<{ id: string; at: number }[]>([])
+  /* v0.7.65：连按两次 Q 弹出的挑选单面板（与 boardTarget 同形态；ids = 这批图） */
+  const [pickPanel, setPickPanel] = useState<{ mode: 'pick' | 'new'; ids: string[] } | null>(null)
+  const [pickQuery, setPickQuery] = useState('')
+  /** 最近往里面加过图的挑选单（面板左栏「最近」；只存 id + 时间，名字从实时列表反查） */
+  const [recentPickHits, setRecentPickHits] = useState<RecentPickHit[]>([])
+  /** 第一次 Q 之前的快照：连按两次 Q 时用它把第一次 toggle 精确撤销（恢复到按 Q 之前） */
+  const lastQRef = useRef<{ at: number; ids: string[]; listId: string; before: string[] } | null>(null)
   const [busy, setBusy] = useState(false)
   const [transfer, setTransfer] = useState('')
   const [probe, setProbe] = useState<ProbeResult[] | null>(null)
@@ -553,9 +586,14 @@ export default function App() {
       setFilters(init)
 
       // 挑选单与上次的探针结论（都在插件 storage 里，跟库无关）
-      const [savedPickStore, probeRes] = await Promise.all([loadPickStore(), loadProbeResults()])
+      const [savedPickStore, probeRes, recentPickHits0] = await Promise.all([
+        loadPickStore(),
+        loadProbeResults(),
+        loadRecentPickLists(),
+      ])
       setPickStore(savedPickStore)
       setProbe(probeRes)
+      setRecentPickHits(recentPickHits0)
 
       // 数据：只读上次缓存
       const cached = await loadScan(path)
@@ -2293,6 +2331,16 @@ export default function App() {
     [persistPickStore],
   )
 
+  /** v0.7.65：记一笔「刚往这个挑选单加过图」→ 挑选单面板左栏「最近」用（独立 storage 键，不动 picklists 结构） */
+  const bumpPickUsed = useCallback((id: string) => {
+    if (!id) return
+    setRecentPickHits((prev) => {
+      const next = bumpRecentPickIn(prev, id)
+      void saveRecentPickLists(next).catch(() => {})
+      return next
+    })
+  }, [])
+
   /** v0.7.45：并排挑选单里双击某一块的图 —— 先把那一单设为当前，再按它的顺序打开查看器（翻页/胶片条跟这一单走） */
   const openPickPaneViewer = useCallback(
     (listId: string, index: number) => {
@@ -2307,9 +2355,10 @@ export default function App() {
       // v0.7.38：加入挑选单 → 记最近操作印象（移出/清空不算）
       markFoldersFromEntryIds(ids)
       changePickStore((prev) => setActivePickIds(prev, (idsPrev) => [...new Set([...idsPrev, ...ids])]))
+      bumpPickUsed(activePickId)
       notify(`已加入挑选单：${ids.length} 张`)
     },
-    [changePickStore, notify, markFoldersFromEntryIds],
+    [changePickStore, notify, markFoldersFromEntryIds, bumpPickUsed, activePickId],
   )
 
   const removePicks = useCallback(
@@ -2423,10 +2472,141 @@ export default function App() {
         // 加入挑选单 → 记最近操作印象（与 addPicks 同口径）
         markFoldersFromEntryIds(ids)
         changePickStore((prev) => addIdsToPickList(prev, listId, ids))
+        bumpPickUsed(listId)
         notify(`已加入「${list.name}」：${ids.length} 张`)
       }
     },
-    [pickLists, changePickStore, notify, markFoldersFromEntryIds],
+    [pickLists, changePickStore, notify, markFoldersFromEntryIds, bumpPickUsed],
+  )
+
+  /* ══════════════ v0.7.65：挑选单面板（连按两次 Q） ══════════════ */
+
+  /**
+   * 把「第一次 Q 的 toggle」精确撤销：
+   *   togglePicks = 全在→整批移出 / 否则→把缺的补进去。
+   *   before = 第一次 Q 之前这批里「本来就在这个单里」的 id；
+   *   撤销 = 原来在、现在不在的补回去；原来不在、现在在的再拿走 —— 净效果与没按过完全一致。
+   */
+  const undoFirstQ = useCallback(
+    (p: { ids: string[]; listId: string; before: string[] }) => {
+      changePickStore((prev) => {
+        const list = prev.lists.find((l) => l.id === p.listId)
+        if (!list) return prev
+        const beforeSet = new Set(p.before)
+        const nowSet = new Set(list.ids)
+        const add = p.ids.filter((id) => beforeSet.has(id) && !nowSet.has(id))
+        const rem = p.ids.filter((id) => !beforeSet.has(id) && nowSet.has(id))
+        let st = prev
+        if (add.length > 0) st = addIdsToPickList(st, p.listId, add)
+        if (rem.length > 0) st = removeIdsFromPickList(st, p.listId, rem)
+        return st
+      })
+    },
+    [changePickStore],
+  )
+
+  const openPickPanel = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) {
+        notify('先选几张图（单击选中，Ctrl 加选）')
+        return
+      }
+      setPickQuery('')
+      setPickPanel({ mode: 'pick', ids })
+    },
+    [notify],
+  )
+
+  /**
+   * Q 键的统一入口（图片选中 / 查看器当前这张 / 文件夹主视图选中夹里的命中图 都走它）：
+   *   · 450ms 内第二次 Q 且是同一批图 → 撤销第一次 toggle、清掉它的 toast、弹挑选单面板；
+   *   · 其余 → 照旧 toggle 当前挑选单（并在按之前先记下快照，供撤销用）。
+   */
+  const handleQKey = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) {
+        togglePicks(ids) // 只提示「先选几张图…」，不记快照、不开面板
+        return
+      }
+      const now = Date.now()
+      const prev = lastQRef.current
+      if (prev && now - prev.at <= DOUBLE_Q_MS && sameIdBatch(prev.ids, ids)) {
+        lastQRef.current = null
+        undoFirstQ(prev)
+        setToast('') // 把第一次 Q 的「已加入挑选单…」提示收掉（不然和面板同时挂在屏幕上会误导）
+        openPickPanel(ids)
+        return
+      }
+      const cur = pickLists.find((l) => l.id === activePickId) ?? pickLists[0]
+      lastQRef.current = {
+        at: now,
+        ids: ids.slice(),
+        listId: cur ? cur.id : '',
+        before: cur ? ids.filter((id) => cur.ids.includes(id)) : [],
+      }
+      togglePicks(ids)
+    },
+    [pickLists, activePickId, undoFirstQ, openPickPanel, togglePicks],
+  )
+
+  /** 面板数据：每单「共 N 张 / 这批已在内 M 张」（id → 行） */
+  const pickPanelRowById = useMemo(() => {
+    const target = pickPanel?.ids ?? []
+    const m = new Map<string, PickPanelRow>()
+    for (const l of pickLists) {
+      const set = new Set(l.ids)
+      const inCount = target.reduce((n, id) => n + (set.has(id) ? 1 : 0), 0)
+      m.set(l.id, { id: l.id, name: l.name, total: l.ids.length, inCount })
+    }
+    return m
+  }, [pickLists, pickPanel])
+
+  const pickPanelRows = useMemo<PickPanelRow[]>(() => {
+    const all = pickLists.map((l) => pickPanelRowById.get(l.id)).filter((x): x is PickPanelRow => Boolean(x))
+    const q = pickQuery.trim().toLowerCase()
+    return q ? all.filter((r) => r.name.toLowerCase().includes(q)) : all
+  }, [pickLists, pickPanelRowById, pickQuery])
+
+  const pickPanelRecent = useMemo<PickPanelRow[]>(() => {
+    const out: PickPanelRow[] = []
+    for (const h of recentPickHits) {
+      const r = pickPanelRowById.get(h.id)
+      if (r && !out.some((x) => x.id === r.id)) out.push(r)
+    }
+    return out
+  }, [recentPickHits, pickPanelRowById])
+
+  /** 面板里点了某单：翻转（全在→移出 / 否则加入），然后关面板；不改「当前挑选单」 */
+  const onPickPanelPick = useCallback(
+    (listId: string) => {
+      const ids = pickPanel?.ids ?? []
+      if (ids.length === 0 || !listId) return
+      togglePickInList(listId, ids)
+      setPickPanel(null)
+      setPickQuery('')
+    },
+    [pickPanel, togglePickInList],
+  )
+
+  /** 面板里「＋ 新建挑选单…」：建新单（成为当前单）+ 把这批图加进去；满 20 个时拒绝 */
+  const onPickPanelNew = useCallback(
+    (name: string) => {
+      const ids = pickPanel?.ids ?? []
+      const nm = name.trim()
+      if (!nm || ids.length === 0) return
+      if (pickLists.length >= MAX_PICK_LISTS) {
+        notify(`最多 ${MAX_PICK_LISTS} 个挑选单（先删一个再建）`)
+        return
+      }
+      const newId = nextPickListId(pickLists)
+      markFoldersFromEntryIds(ids)
+      changePickStore((prev) => addIdsToPickList(addPickListNamed(prev, nm), newId, ids))
+      bumpPickUsed(newId)
+      notify(`已新建挑选单「${nm}」并加入 ${ids.length} 张`)
+      setPickPanel(null)
+      setPickQuery('')
+    },
+    [pickPanel, pickLists, notify, markFoldersFromEntryIds, changePickStore, bumpPickUsed],
   )
 
   /** v0.7.45：右键菜单子项数据（每单对这批图是全在/部分/没有 + 数字键位） */
@@ -3414,7 +3594,7 @@ export default function App() {
         }
         return
       }
-      if (pickerOpen || compareOpen || tagTarget || boardTarget || probeOpen) return
+      if (pickerOpen || compareOpen || tagTarget || boardTarget || probeOpen || pickPanel) return
       const key = e.key.toLowerCase()
       /* v0.7.14：`/` 把光标送进「批量标签」搜索框（只有筛选页有这个框）。
          上面那条 INPUT 早退保证了"在输入框里打斜杠"不会被抢走；面板开着时上面的
@@ -3681,12 +3861,13 @@ export default function App() {
             )
             return
           }
-          if (key === 'q') togglePicks(folderActTargets)
+          // v0.7.65：q 走 handleQKey（连按两次 = 撤销第一次 + 弹挑选单面板；单击照旧 toggle）
+          if (key === 'q') handleQKey(folderActTargets)
           else openTagDialog(folderActTargets)
           return
         }
         // 空选中不在这里拦：togglePicks/openTagDialog 自己会提示"先选几张图"（别把提示吞掉）
-        if (key === 'q') togglePicks(actTargets)
+        if (key === 'q') handleQKey(actTargets)
         else openTagDialog(actTargets)
         return
       }
@@ -3768,6 +3949,12 @@ export default function App() {
     pasteCutAuto,
     // v0.7.64：F2 重命名文件夹
     openFolderRename,
+    // v0.7.65：Q / 连按两次 Q 弹挑选单面板
+    handleQKey,
+    // ★ v0.7.65 补：守卫里直接读到的弹层状态也要进依赖（否则闭包里是旧值 → 面板关掉后 Q/Esc 被旧闭包挡住/漏掉）
+    folderRename,
+    folderRenameBusy,
+    pickPanel,
   ])
 
   /* ══════════════ 渲染 ══════════════ */
@@ -3908,6 +4095,7 @@ export default function App() {
     !settingsOpen &&
     !hygieneOpen &&
     !folderRename &&
+    !pickPanel &&
     !diagOpen
 
   return (
@@ -4749,6 +4937,28 @@ export default function App() {
               .catch((e) => notify(`建看板失败：${String((e as Error)?.message ?? e).slice(0, 160)}`))
               .finally(() => setBusy(false))
           }}
+        />
+      )}
+
+      {/* v0.7.65：连按两次 Q 弹出的挑选单面板（与看板面板同形态） */}
+      {pickPanel !== null && (
+        <PickPanelDialog
+          count={pickPanel.ids.length}
+          rows={pickPanelRows}
+          recent={pickPanelRecent}
+          query={pickQuery}
+          busy={busy}
+          mode={pickPanel.mode}
+          defaultName={nextPickListName(pickLists)}
+          canCreate={pickLists.length < MAX_PICK_LISTS}
+          onQuery={setPickQuery}
+          onModeChange={(m) => setPickPanel((t) => (t ? { ...t, mode: m } : t))}
+          onCancel={() => {
+            setPickPanel(null)
+            setPickQuery('')
+          }}
+          onPick={onPickPanelPick}
+          onNew={onPickPanelNew}
         />
       )}
 

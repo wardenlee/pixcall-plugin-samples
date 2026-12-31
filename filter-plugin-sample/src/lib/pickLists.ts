@@ -110,6 +110,18 @@ export function addPickList(store: PickStore): PickStore {
   return { activeId: item.id, lists: [...store.lists, item], shown: [item.id] }
 }
 
+/**
+ * v0.7.65：按用户输入的名字新建一个挑选单并设为当前（挑选单面板「＋ 新建挑选单…」用）。
+ * 与 addPickList 的区别只有名字：这里用调用方给的名字（trim 后为空 / 已满 20 个 → 原样返回）。
+ */
+export function addPickListNamed(store: PickStore, rawName: string): PickStore {
+  if (store.lists.length >= MAX_PICK_LISTS) return store
+  const name = rawName.trim()
+  if (!name) return store
+  const item: PickListDef = { id: nextPickListId(store.lists), name, ids: [] }
+  return { activeId: item.id, lists: [...store.lists, item], shown: [item.id] }
+}
+
 /** 改名：trim 后为空 → 不改（原样返回） */
 export function renamePickList(store: PickStore, id: string, raw: string): PickStore {
   const name = raw.trim()
