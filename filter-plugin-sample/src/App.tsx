@@ -144,6 +144,7 @@ import {
   loadRecentBoards,
   mergeTagsInto,
   revealEntry,
+  revealFolder,
   runProbes,
   setTags,
   trashEntries,
@@ -968,6 +969,25 @@ export default function App() {
      所以不能用 `scopePinViews[view]` 判全屏。 */
   const scopePinned = scopePin && (viewerIdx !== null ? scopePinViews.viewer : scopePinViews[view])
 
+  /**
+   * v0.7.66：看图视图里「当前指着的那张图」所在的文件夹 → 左侧范围面板自动展开并定位到那一行。
+   * 只在「范围不是恰好 1 个文件夹」（全库 / 多选 / 排除）时定位 —— 单选一个夹时面板的滚动本来就跟着范围走。
+   * 取图：单图查看器 = 当前那张；网格 = 恰好选中 1 张；多选 / 没选 = 不定位。
+   * 图在库根散图（parentId 为空或是库根夹）→ 定位库根行；夹不在树里（已删）→ 不定位。
+   * 只做视觉定位（展开 + 滚动 + 高亮），不改勾选、不改范围。
+   */
+  const locateImageFolderId = useMemo<string | null>(() => {
+    if (view !== 'grid') return null
+    if (scope.kind === 'folders' && topLevelIds(tree, scope.ids).length === 1) return null
+    const targetId = viewerIdx !== null ? (activeList[viewerIdx]?.id ?? null) : selection.length === 1 ? selection[0] : null
+    if (!targetId) return null
+    const pid = allById.get(targetId)?.parentId || ''
+    if (!pid) return rootFolderId
+    if (rootFolderId && pid === rootFolderId) return rootFolderId
+    return tree.byId.has(pid) ? pid : null
+  }, [view, scope, tree, viewerIdx, activeList, selection, allById, rootFolderId])
+
+
   /* ── v0.7.27：范围/条件变了、结果换了一批 → 看图尽量停在"同一张图"上 ──
      改之前的行为：只是"变短就把 index 收回来"，结果范围一改，index 没动、画面却换成了另一张，
      看着像"随便跳了一张"。这里按 id 重定位。
@@ -1440,7 +1460,24 @@ export default function App() {
     return folders.filter((x) => x.id !== folderRename.id && x.parentId === pid).map((x) => x.name)
   }, [folderRename, folders])
 
-  /** v0.7.63：左侧范围面板的文件夹行右键 → 粘贴（移动）到该文件夹 */
+  /**
+   * v0.7.66：在资源管理器中定位一个「文件夹」（文件夹卡片 / 左侧树行共用）。
+   * 走「取文件夹绝对路径 → 系统壳 showItemInFolder」= 资源管理器打开父目录并选中这个文件夹；
+   * 不再走 entries.reveal（那是按条目定位，对文件夹会指到文件）。
+   */
+  const revealFolderSafe = useCallback(
+    async (id: string) => {
+      if (!id) {
+        notify('这个文件夹没有可显示的位置')
+        return
+      }
+      const r = await revealFolder(id)
+      if (!r.ok) notify(`在资源管理器中显示失败：${r.reason}`)
+    },
+    [notify],
+  )
+
+  /** v0.7.63：左侧范围面板的文件夹行右键 → 粘贴（移动）到该文件夹；v0.7.64 加重命名；v0.7.66 加「在资源管理器中显示」 */
   const onScopeRowMenu = useCallback(
     async (ev: ReactMouseEvent, id: string, name: string) => {
       void ev
@@ -1451,6 +1488,8 @@ export default function App() {
         ...(id && !isRootRow
           ? [{ id: 'row.rename', label: `重命名「${name}」…`, accelerator: 'F2' } as { id: string; label: string; accelerator?: string }]
           : []),
+        /* v0.7.66：在资源管理器中显示（定位这个文件夹；库根行 = 定位库根文件夹） */
+        ...(id ? [{ id: 'row.reveal', label: '在资源管理器中显示' } as { id: string; label: string }] : []),
         {
           id: 'row.paste',
           label: n > 0 ? `粘贴（移动 ${n} 张）到「${name}」` : '粘贴（没有剪切的文件）',
@@ -1458,9 +1497,10 @@ export default function App() {
         },
       ])
       if (pick === 'row.rename') openFolderRename(id)
+      else if (pick === 'row.reveal') await revealFolderSafe(id)
       else if (pick === 'row.paste') await pasteCutTo(id)
     },
-    [pasteCutTo, openFolderRename, rootFolderId],
+    [pasteCutTo, openFolderRename, rootFolderId, revealFolderSafe],
   )
 
   /** 图片卡开始拖拽（ImageGrid 的 onDragStart 回调）：记下这次要拖的条目 id */
@@ -3288,7 +3328,8 @@ export default function App() {
           return
         }
         if (pick === 'folder.reveal') {
-          await revealEntry(b.id)
+          // v0.7.66：定位「文件夹」本身（取文件夹路径 → showItemInFolder）；以前走 entries.reveal 会指到文件
+          await revealFolderSafe(b.id)
           return
         }
         if (pick === 'folder.copyPath') {
@@ -3402,6 +3443,8 @@ export default function App() {
       rootFolderId,
       // v0.7.64：右键「重命名…」
       openFolderRename,
+      // v0.7.66：右键「在资源管理器中显示」（定位文件夹）
+      revealFolderSafe,
     ],
   )
 
@@ -4151,6 +4194,7 @@ export default function App() {
           arrowNavEnabled={scopeArrowNav}
           dropTargetFolderId={dragTarget}
           onRowMenu={(ev, id, name) => void onScopeRowMenu(ev, id, name)}
+          locateFolderId={locateImageFolderId}
         />
 
         <div className="metrics">

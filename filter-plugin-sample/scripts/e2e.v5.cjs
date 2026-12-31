@@ -263,7 +263,13 @@ function preloadScript(data) {
     'library.entries.reveal': (p) => { window.__revealed = (window.__revealed || []).concat([p.id]); return null; },
     // v0.7.57：「用默认程序打开」—— 记录喂给 shell.openExternal 的 URL
     'shell.openExternal': (p) => { window.__openedExternal = (window.__openedExternal || []).concat([String(p && p.url)]); return null; },
+    // v0.7.66：「在资源管理器中定位文件夹」= 取文件夹路径 → 系统壳 showItemInFolder(路径)
+    'shell.showItemInFolder': (p) => { window.__shownInFolder = (window.__shownInFolder || []).concat([String(p && p.path)]); return null; },
     'library.entries.getPath': (p) => {
+      // v0.7.66：文件夹 id 也要能取到绝对路径（文件夹卡片 / 左侧树行「在资源管理器中显示」按路径定位文件夹）
+      if (String(p.id) === '1') return 'D:/1-参考案例'; // 库根 = 库目录本身（同真机：D://1-参考案例）
+      const fo = DATA.folders.find((x) => x.id === p.id);
+      if (fo) return 'D:/1-参考案例/' + fo.name;
       const e = DATA.entries.find((x) => x.id === p.id);
       const f = e ? DATA.folders.find((x) => x.id === e.parentId) : null;
       return 'D:/1-参考案例/' + (f ? f.name + '/' : '') + (e ? e.name : String(p.id));
@@ -10958,6 +10964,242 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     '74i 没选图连按两次 Q：只提示「先选几张图…」、不弹面板',
     sel74i === 0 && (await panelOpen74()) === 0 && /先选几张图/.test(toast74i),
     JSON.stringify({ sel74i, panel: await panelOpen74(), toast74i }),
+  )
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 75. v0.7.66：在资源管理器中定位「文件夹」（文件夹卡片/左侧树行）+ 看图自动定位图片所在文件夹
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 75. v0.7.66（定位文件夹：文件夹卡片/左侧树行按路径 showItemInFolder；看图自动定位图片所在夹） ==')
+  await page.evaluate(() => {
+    for (const k of ['settings', 'picklists', 'picklist', 'saved-filter', 'saved-scope', 'recent-tags', 'folder-impressions', 'last-error', 'recent-pick-lists']) {
+      localStorage.removeItem('__pc_store__:' + k)
+    }
+    localStorage.setItem('__pc_store__:settings', JSON.stringify({
+      scopePin: true,
+      scopePinViews: { filter: true, grid: true, viewer: true, folders: true, picks: false },
+      scopePinSide: 'left',
+      startView: 'grid',
+    }))
+  })
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  // 看图视图无数据时有两个「扫描」（顶栏 + 空态卡片）→ 取第一个
+  await page.getByRole('button', { name: '扫描', exact: true }).first().click()
+  await page.waitForFunction(() => /扫描完成|缓存已保存|缓存保存失败/.test(document.body.innerText), null, { timeout: 20000 })
+  await wait(500)
+  await page.evaluate(() => {
+    window.__revealed = []
+    window.__shownInFolder = []
+    window.__menuTop = null
+    window.__menuPick = null
+  })
+
+  /* 合成 HTML5 拖拽（把 grid 第 i 张拖到某个 [data-drop-folder] 行上）—— §75 自带，不依赖 §71 的助手 */
+  const drag75 = async (fromIdx, toFolderId) => {
+    await page.evaluate((i) => {
+      const cell = document.querySelectorAll('.grid-cell')[i]
+      if (!cell) return
+      const dt = new DataTransfer()
+      window.__dt75 = dt
+      cell.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }))
+    }, fromIdx)
+    await wait(100)
+    const pt = await page.evaluate((fid) => {
+      const t = document.querySelector(`[data-drop-folder="${fid}"]`)
+      if (!t || !window.__dt75) return null
+      const r = t.getBoundingClientRect()
+      const x = Math.round(r.left + Math.min(40, Math.max(4, r.width / 2)))
+      const y = Math.round(r.top + Math.min(10, Math.max(4, r.height / 2)))
+      window.__pt75 = { x, y }
+      t.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: window.__dt75, clientX: x, clientY: y }))
+      return { x, y }
+    }, toFolderId)
+    await wait(200)
+    await page.evaluate(() => {
+      const p = window.__pt75
+      const dt = window.__dt75
+      if (!p || !dt) return
+      const el = document.elementFromPoint(p.x, p.y) || document.body
+      el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: p.x, clientY: p.y }))
+      window.__dt75 = null
+    })
+    return Boolean(pt)
+  }
+
+  /* 75a 文件夹卡片：右键「在资源管理器中显示文件夹」→ 按文件夹路径定位，不调 entries.reveal */
+  await page.locator('.view-switch button', { hasText: '文件夹' }).click()
+  await page.waitForSelector('.folder-card[data-folder-id="f1"]', { timeout: 8000 })
+  await wait(500)
+  await page.evaluate(() => { window.__menuPick = 'folder.reveal'; window.__revealed = []; window.__shownInFolder = []; window.__menuTop = null })
+  await page.locator('.folder-card[data-folder-id="f1"]').click({ button: 'right' })
+  await wait(800)
+  const rv75a = await page.evaluate(() => ({ top: window.__menuTop || [], shown: (window.__shownInFolder || []).slice(), revealed: (window.__revealed || []).slice() }))
+  ok(
+    '75a 文件夹卡片右键「在资源管理器中显示文件夹」→ 取文件夹路径调系统壳 showItemInFolder（D:/1-参考案例/01-品牌珠宝空间）定位文件夹；不再走 entries.reveal',
+    rv75a.top.includes('在资源管理器中显示文件夹') && rv75a.shown.length === 1 && rv75a.shown[0] === 'D:/1-参考案例/01-品牌珠宝空间' && rv75a.revealed.length === 0,
+    JSON.stringify(rv75a),
+  )
+
+  /* 75b 左侧树行右键：新增「在资源管理器中显示」（顺序：重命名 / 在资源管理器中显示 / 粘贴），点它定位该文件夹 */
+  await page.evaluate(() => { window.__menuPick = 'row.reveal'; window.__shownInFolder = []; window.__revealed = []; window.__menuTop = null })
+  await page.locator('.folder-row-wrap[data-folder-id="f2"]').first().click({ button: 'right' })
+  await wait(800)
+  const rv75b = await page.evaluate(() => ({ top: window.__menuTop || [], shown: (window.__shownInFolder || []).slice(), revealed: (window.__revealed || []).slice() }))
+  ok(
+    '75b 左侧树行右键菜单：重命名「02-同业珠宝空间」… / 在资源管理器中显示 / 粘贴（没有剪切的文件）；点「在资源管理器中显示」→ showItemInFolder(D:/1-参考案例/02-同业珠宝空间)，不调 entries.reveal',
+    rv75b.top.join('|') === '重命名「02-同业珠宝空间」…|在资源管理器中显示|粘贴（没有剪切的文件）' && rv75b.shown.length === 1 && rv75b.shown[0] === 'D:/1-参考案例/02-同业珠宝空间' && rv75b.revealed.length === 0,
+    JSON.stringify(rv75b),
+  )
+
+  /* 75c 库根行也有「在资源管理器中显示」（无重命名）→ 定位库根文件夹（= 库目录） */
+  await page.evaluate(() => { window.__menuPick = 'row.reveal'; window.__shownInFolder = []; window.__revealed = []; window.__menuTop = null })
+  await page.locator('.folder-row-wrap[data-root-row="1"]').first().click({ button: 'right' })
+  await wait(800)
+  const rv75c = await page.evaluate(() => ({ top: window.__menuTop || [], shown: (window.__shownInFolder || []).slice() }))
+  ok(
+    '75c 库根行右键：在资源管理器中显示 / 粘贴（没有重命名）；点它定位库根文件夹（D:/1-参考案例）',
+    rv75c.top.join('|') === '在资源管理器中显示|粘贴（没有剪切的文件）' && rv75c.shown.length === 1 && rv75c.shown[0] === 'D:/1-参考案例',
+    JSON.stringify(rv75c),
+  )
+
+  /* 75d 看图视图：图片右键「在资源管理器中显示」仍按条目定位文件（entries.reveal），不调 showItemInFolder */
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(700)
+  await page.locator('.grid-cell').nth(0).click()
+  await wait(250)
+  const id75d = await page.evaluate(() => (document.querySelectorAll('.grid-cell')[0] || {}).getAttribute('data-entry-id'))
+  await page.evaluate(() => { window.__menuPick = 'reveal'; window.__revealed = []; window.__shownInFolder = [] })
+  await page.locator('.grid-cell').nth(0).click({ button: 'right' })
+  await wait(800)
+  const rv75d = await page.evaluate(() => ({ revealed: (window.__revealed || []).slice(), shown: (window.__shownInFolder || []).slice() }))
+  ok(
+    '75d 看图视图图片右键「在资源管理器中显示」→ 仍走 entries.reveal(该图片 id) 定位对应文件；不调 showItemInFolder',
+    rv75d.revealed.length === 1 && rv75d.revealed[0] === id75d && rv75d.shown.length === 0,
+    JSON.stringify({ id75d, rv75d }),
+  )
+
+  /* 75e 全库范围 + 选中一张图（在 f1）→ 左侧面板自动定位到 f1 行（is-located + ◎），不改勾选/范围 */
+  await page.keyboard.press('Escape')
+  await wait(200)
+  let sel75e = await page.evaluate(() => document.querySelectorAll('.grid-cell.is-selected').length)
+  if (sel75e !== 1) {
+    await page.locator('.grid-cell').nth(0).click()
+    await wait(300)
+    sel75e = await page.evaluate(() => document.querySelectorAll('.grid-cell.is-selected').length)
+  }
+  const loc75e = await page.evaluate(() => ({
+    loc: [...document.querySelectorAll('.folder-row-wrap.is-located')].map((x) => x.getAttribute('data-folder-id')),
+    dots: document.querySelectorAll('.folder-row-wrap.is-located [data-loc-dot]').length,
+    checked: [...document.querySelectorAll('.folder-row-wrap.on')].map((x) => x.getAttribute('data-folder-id')),
+    scope: String(window.__readKey('saved-scope') || ''),
+  }))
+  ok(
+    '75e 全库范围 + 看图选中 1 张（在 f1）：左侧面板定位到 f1 行（is-located + ◎ 标记），没有勾选行、范围仍是全库',
+    sel75e === 1 && loc75e.loc.length === 1 && loc75e.loc[0] === 'f1' && loc75e.dots === 1 && loc75e.checked.length === 0 && !/folders/.test(loc75e.scope),
+    JSON.stringify(loc75e),
+  )
+
+  /* 75f Esc 清空选中 → 定位消失 */
+  await page.keyboard.press('Escape')
+  await wait(350)
+  const loc75f = await page.evaluate(() => ({ loc: document.querySelectorAll('.folder-row-wrap.is-located').length, dots: document.querySelectorAll('[data-loc-dot]').length }))
+  ok('75f 按 Esc 清空选中 → 定位高亮与 ◎ 标记消失', loc75f.loc === 0 && loc75f.dots === 0, JSON.stringify(loc75f))
+
+  /* 75g 多选范围（f1a + f2）：选中 f1a 的图 → 自动展开 f1 并定位 f1a；改选 f2 的图 → 定位移到 f2 */
+  // 先点开 f1 的三角，勾 f1a 与 f2（含子文件夹默认开）
+  await page.locator('.folder-row-wrap[data-folder-id="f1"] .folder-carets').click()
+  await wait(250)
+  await page.locator('.folder-row-wrap[data-folder-id="f1a"] .folder-row input[type="checkbox"]').check()
+  await wait(300)
+  await page.locator('.folder-row-wrap[data-folder-id="f2"] .folder-row input[type="checkbox"]').check()
+  await wait(400)
+  // 再把 f1 收起 → f1a 行从 DOM 消失（等会儿要靠"自动展开"出现）
+  await page.locator('.folder-row-wrap[data-folder-id="f1"] .folder-carets').click()
+  await wait(350)
+  const collapsed75g = await page.evaluate(() => Boolean(document.querySelector('.folder-row-wrap[data-folder-id="f1a"]')))
+  await page.locator('.grid-cell').nth(0).click()
+  await wait(600)
+  const loc75g1 = await page.evaluate(() => ({
+    rowF1a: Boolean(document.querySelector('.folder-row-wrap[data-folder-id="f1a"]')),
+    loc: [...document.querySelectorAll('.folder-row-wrap.is-located')].map((x) => x.getAttribute('data-folder-id')),
+    dots: document.querySelectorAll('[data-loc-dot]').length,
+    checked: [...document.querySelectorAll('.folder-row-wrap.on')].map((x) => x.getAttribute('data-folder-id')).sort(),
+    cell0: (document.querySelectorAll('.grid-cell')[0] || {}).getAttribute('data-entry-id'),
+    cells: document.querySelectorAll('.grid-cell').length,
+    // v0.7.66：定位样式须与「已勾选」浅紫底区分开（定位＝暖底 rgb(255,247,230) + 橙色内框；勾选＝浅紫底 rgb(233,231,253)）
+    locBg: (() => { const el = document.querySelector('.folder-row-wrap.is-located .folder-row'); return el ? getComputedStyle(el).backgroundColor : '' })(),
+    locShadow: (() => { const el = document.querySelector('.folder-row-wrap.is-located .folder-row'); return el ? String(getComputedStyle(el).boxShadow) : '' })(),
+    onBg: (() => { const el = document.querySelector('.folder-row-wrap[data-folder-id="f2"].on .folder-row'); return el ? getComputedStyle(el).backgroundColor : '' })(),
+  }))
+  ok(
+    '75g 范围=多选(f1a+f2)，f1 先收起（f1a 行不在 DOM）→ 选中 f1a 的图：左侧自动展开 f1 出现 f1a 行并定位它（is-located + ◎）；定位=暖底 rgb(255,247,230)+橙框，与勾选浅紫底 rgb(233,231,253) 明显不同；勾选仍只有 f1a/f2',
+    collapsed75g === false && loc75g1.cells === 200 && loc75g1.cell0 === '651000000000000300' && loc75g1.rowF1a && loc75g1.loc.length === 1 && loc75g1.loc[0] === 'f1a' && loc75g1.dots === 1 && JSON.stringify(loc75g1.checked) === JSON.stringify(['f1a', 'f2']) &&
+      loc75g1.locBg === 'rgb(255, 247, 230)' && /rgb\(240, 160, 32\)/.test(loc75g1.locShadow) && loc75g1.onBg === 'rgb(233, 231, 253)',
+    JSON.stringify({ collapsed75g, loc75g1 }),
+  )
+  await page.locator('.grid-cell').nth(125).click()
+  await wait(500)
+  const loc75g2 = await page.evaluate(() => ({
+    loc: [...document.querySelectorAll('.folder-row-wrap.is-located')].map((x) => x.getAttribute('data-folder-id')),
+    dotF1a: document.querySelectorAll('.folder-row-wrap[data-folder-id="f1a"] [data-loc-dot]').length,
+    dotF2: document.querySelectorAll('.folder-row-wrap[data-folder-id="f2"] [data-loc-dot]').length,
+    checked: [...document.querySelectorAll('.folder-row-wrap.on')].map((x) => x.getAttribute('data-folder-id')).sort(),
+  }))
+  ok(
+    '75g2 改选第 126 格（f2 的图）：定位移到 f2 行（f1a 不再定位/无 ◎），勾选仍是 f1a/f2',
+    loc75g2.loc.length === 1 && loc75g2.loc[0] === 'f2' && loc75g2.dotF1a === 0 && loc75g2.dotF2 === 1 && JSON.stringify(loc75g2.checked) === JSON.stringify(['f1a', 'f2']),
+    JSON.stringify(loc75g2),
+  )
+
+  /* 75h 单图查看器里翻到下一张（跨文件夹）→ 定位跟着当前这张走 */
+  await page.locator('.grid-cell').nth(119).click()
+  await wait(350)
+  await page.locator('.grid-cell').nth(119).dblclick()
+  await wait(700)
+  const loc75h1 = await page.evaluate(() => ({ viewer: Boolean(document.querySelector('.viewer')), loc: [...document.querySelectorAll('.folder-row-wrap.is-located')].map((x) => x.getAttribute('data-folder-id')) }))
+  await page.keyboard.press('ArrowRight')
+  await wait(500)
+  const loc75h2 = await page.evaluate(() => ({ viewer: Boolean(document.querySelector('.viewer')), loc: [...document.querySelectorAll('.folder-row-wrap.is-located')].map((x) => x.getAttribute('data-folder-id')) }))
+  ok(
+    '75h 查看器打开第 120 张（f1a）→ 定位 f1a；→ 翻到下一张（f2）：定位跟着移到 f2 行',
+    loc75h1.viewer && loc75h1.loc.join(',') === 'f1a' && loc75h2.viewer && loc75h2.loc.join(',') === 'f2',
+    JSON.stringify({ loc75h1, loc75h2 }),
+  )
+  await page.keyboard.press('Backquote')
+  await wait(600)
+
+  /* 75i 范围只剩 1 个文件夹（f1a）→ 不定位（面板滚动跟着范围走，不跟图） */
+  await page.locator('.view-switch button', { hasText: '看图' }).click().catch(() => {})
+  await wait(300)
+  await page.locator('.folder-row-wrap[data-folder-id="f2"] .folder-row input[type="checkbox"]').uncheck()
+  await wait(450)
+  await page.locator('.grid-cell').nth(0).click()
+  await wait(550)
+  const loc75i = await page.evaluate(() => ({ loc: document.querySelectorAll('.folder-row-wrap.is-located').length, dots: document.querySelectorAll('[data-loc-dot]').length, sel: document.querySelectorAll('.grid-cell.is-selected').length }))
+  ok('75i 范围=只有 1 个文件夹（f1a）时选中该夹的图：不出现定位高亮（单选/单夹不跟图）', loc75i.sel === 1 && loc75i.loc === 0 && loc75i.dots === 0, JSON.stringify(loc75i))
+
+  /* 75j 库根散图 → 定位库根行：回全库，把第 1 张拖到库根行，再选中它 */
+  await page.locator('[data-scope-all="1"]').first().click()
+  await wait(450)
+  await page.keyboard.press('Escape')
+  await wait(200)
+  await page.evaluate(() => { window.__moved = []; window.__dt75 = null; window.__pt75 = null })
+  const dragOk75j = await drag75(0, '1')
+  await wait(1100)
+  const after75j = await page.evaluate(() => ({ moved: (window.__moved || []).slice(), sel: document.querySelectorAll('.grid-cell.is-selected').length }))
+  await page.locator('.grid-cell').nth(0).click()
+  await wait(600)
+  const loc75j = await page.evaluate(() => ({
+    loc: [...document.querySelectorAll('.folder-row-wrap.is-located')].map((x) => x.getAttribute('data-folder-id')),
+    rootLoc: document.querySelectorAll('.folder-row-wrap.is-root-fixed.is-located').length,
+    dotRoot: document.querySelectorAll('.folder-row-wrap[data-root-row="1"] [data-loc-dot]').length,
+    scope: String(window.__readKey('saved-scope') || ''),
+  }))
+  ok(
+    '75j 第 1 张移到库根（parentId=1）后选中它：定位到库根行（is-located + ◎），范围仍全库',
+    dragOk75j && after75j.moved.length === 1 && after75j.moved[0].parentId === '1' && loc75j.loc.length === 1 && loc75j.loc[0] === '1' && loc75j.rootLoc === 1 && loc75j.dotRoot === 1 && !/folders/.test(loc75j.scope),
+    JSON.stringify({ after75j, loc75j }),
   )
 
   console.log('\n== 13. 控制台错误 ==')

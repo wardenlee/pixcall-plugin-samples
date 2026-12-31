@@ -51,6 +51,7 @@ export function ScopeControl({
   arrowNavEnabled = false,
   dropTargetFolderId = null,
   onRowMenu,
+  locateFolderId = null,
 }: {
   scope: Scope
   tree: FolderTree
@@ -106,6 +107,11 @@ export function ScopeControl({
   dropTargetFolderId?: string | null
   /** v0.7.63：右键文件夹行（App 用来弹「粘贴到此文件夹」） */
   onRowMenu?: (e: ReactMouseEvent, id: string, name: string) => void
+  /**
+   * v0.7.66：看图视图当前选中/正在看的那张图片所在的文件夹 id → 自动展开祖先、滚到可见、加「定位」高亮。
+   * 只做视觉定位：不改勾选/范围；被搜索/仅已选过滤掉时不动。null = 不定位。
+   */
+  locateFolderId?: string | null
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -486,10 +492,13 @@ export function ScopeControl({
     const hitN = hitByFolder.get(r.id) ?? 0
     /* v0.7.50：库根目录行固定在文件夹列表顶部（sticky，不随列表滚动滑走），且不再有星标（根已在最上，无需置顶） */
     const isRootRow = !pinnedRow && rootFolderId !== null && r.depth === 0 && r.id === rootFolderId
+    /* v0.7.66：看图定位到的图片所在夹（只标普通行，置顶块里的重复项不重复高亮） */
+    const isLoc = !pinnedRow && locateFolderId !== null && locateFolderId === r.id
     return (
       <div
         key={pinnedRow ? `pin-${r.id}` : r.id}
-        className={`folder-row-wrap${on ? ' on' : ''}${partial ? ' is-partial' : ''}${isExclRow ? ' is-excl' : ''}${pinnedRow ? ' is-pinned-row' : ''}${isRootRow ? ' is-root-fixed' : ''}${dropTargetFolderId === r.id ? ' is-drop-target' : ''}`}
+        className={`folder-row-wrap${on ? ' on' : ''}${partial ? ' is-partial' : ''}${isExclRow ? ' is-excl' : ''}${pinnedRow ? ' is-pinned-row' : ''}${isRootRow ? ' is-root-fixed' : ''}${dropTargetFolderId === r.id ? ' is-drop-target' : ''}${isLoc ? ' is-located' : ''}`}
+        data-located={isLoc ? '1' : undefined}
         data-partial={partial ? '1' : undefined}
         data-folder-id={pinnedRow ? undefined : r.id}
         data-drop-folder={r.id}
@@ -544,6 +553,11 @@ export function ScopeControl({
             onChange={() => clickRow(r.id)}
           />
           <IconFolder size={12} />
+          {isLoc && (
+            <span className="folder-loc" data-loc-dot="1" title="当前图片所在的文件夹">
+              ◎
+            </span>
+          )}
           <span className="folder-name">{r.name}</span>
           {isExclude && excludeRawSet.has(r.id) && <span className="folder-excl-tag">已排除</span>}
           <span
@@ -583,6 +597,19 @@ export function ScopeControl({
      顺序 = 树行视觉顺序（treeRowsShown，不含固定在最上面的库根行；置顶块是重复项不参与）。
      当前已是单选某夹 → 从它往上下走；当前不是单选（全库 / 多选 / 排除）→ ↓/向下 选第一个、↑/向上 选最后一个。
      输入框里不抢（搜索框除外：单行输入框里 ↑/↓ 本来也不移动光标）；弹窗/看图/收起由 App 用 arrowNavEnabled 挡住。 */
+  /** 把某一行滚进 .folder-list 可见区（上边给 sticky 库根行让位 +2、下边留 2 —— v0.7.56 算法；键盘切换与 v0.7.66 定位共用） */
+  const scrollRowIntoView = useCallback((list: HTMLElement, node: HTMLElement) => {
+    const lr = list.getBoundingClientRect()
+    const nr = node.getBoundingClientRect()
+    const root = list.querySelector<HTMLElement>('.folder-row-wrap.is-root-fixed')
+    /* 库根行实际盖到哪：取它当前矩形底边（含列表 padding-top 的偏移），不能只加 height */
+    const coverBottom = root ? Math.max(lr.top, root.getBoundingClientRect().bottom) : lr.top
+    const topEdge = coverBottom + 2
+    const bottomEdge = lr.bottom - 2
+    if (nr.top < topEdge) list.scrollTop -= topEdge - nr.top
+    else if (nr.bottom > bottomEdge) list.scrollTop += nr.bottom - bottomEdge
+  }, [])
+
   const wheelNavRef = useRef({ acc: 0, lockUntil: 0 })
   const stepFolderNav = useCallback(
     (dir: 1 | -1) => {
@@ -615,22 +642,11 @@ export function ScopeControl({
           }
         }
         if (!node) return
-        const lr = list.getBoundingClientRect()
-        const nr = node.getBoundingClientRect()
-        /* ★ v0.7.56：库根行 sticky 固定在列表顶部 → `scrollIntoView({block:'nearest'})` 向上切时会把选中行
-           贴到列表最上沿、正好被库根行盖住（看起来「滚出显示范围」）；向下切贴底边则没事（这就是向上/向下不对称的原因）。
-           改成自己算 scrollTop：上边留出 sticky 库根行高度 + 2px，下边留 2px；只动 .folder-list，不惊动外层。 */
-        const root = list.querySelector<HTMLElement>('.folder-row-wrap.is-root-fixed')
-        /* 库根行实际盖到哪：取它当前矩形底边（含列表 padding-top 的偏移），不能只加 height */
-        const coverBottom = root ? Math.max(lr.top, root.getBoundingClientRect().bottom) : lr.top
-        const topEdge = coverBottom + 2
-        const bottomEdge = lr.bottom - 2
-        if (nr.top < topEdge) list.scrollTop -= topEdge - nr.top
-        else if (nr.bottom > bottomEdge) list.scrollTop += nr.bottom - bottomEdge
+        scrollRowIntoView(list, node)
       })
       return true
     },
-    [scopeSingle, treeRowsShown, selectedTop, scope, onReplaceFolders],
+    [scopeSingle, treeRowsShown, selectedTop, scope, onReplaceFolders, scrollRowIntoView],
   )
   useEffect(() => {
     if (!scopeSingle || !arrowNavEnabled) return
@@ -679,6 +695,51 @@ export function ScopeControl({
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
   }, [scopeSingle, showPanel, stepFolderNav])
+
+  /* ══════════════ v0.7.66：看图时自动「定位」图片所在文件夹 ══════════════
+     App 传 locateFolderId = 当前选中/正在看的那张图所在夹（只在范围=全库/多选/排除时给值）。
+     这里做三件事：补展开它的祖先（只内存，不写进设置）→ 滚进可见区 → 行上挂 is-located 高亮。
+     与「已勾选」区分：勾选是浅紫底（.on），定位是橙条+橙框+◎（.is-located），两者可同时出现也分得清。
+     不满足条件（面板没开 / 正在搜索 / 仅已选 / 夹不在树里 / 被「只看有命中」滤掉）一律不动。 */
+  const locateScrolledRef = useRef<string>('')
+  useEffect(() => {
+    locateScrolledRef.current = ''
+  }, [locateFolderId, showPanel])
+
+  useEffect(() => {
+    if (!showPanel || !locateFolderId) return
+    if (searching || onlySelected) return
+    if (!tree.byId.has(locateFolderId)) return
+    if (scopeOnlyHit && (hitByFolder.get(locateFolderId) ?? 0) <= 0) return
+    const need = ancestorsOf(tree, locateFolderId)
+    setExpanded((prev) => {
+      if (need.every((id) => prev.has(id))) return prev
+      const next = new Set(prev)
+      for (const id of need) next.add(id)
+      return next
+    })
+  }, [showPanel, locateFolderId, tree, searching, onlySelected, scopeOnlyHit, hitByFolder])
+
+  useEffect(() => {
+    if (!showPanel || !locateFolderId) return
+    if (searching || onlySelected) return
+    if (locateScrolledRef.current === locateFolderId) return
+    const raf = window.requestAnimationFrame(() => {
+      const list = listRef.current
+      if (!list) return
+      let node: HTMLElement | null = null
+      for (const n of list.querySelectorAll<HTMLElement>('.folder-row-wrap')) {
+        if (n.dataset.folderId === locateFolderId) {
+          node = n
+          break
+        }
+      }
+      if (!node) return // 祖先还没展开完（等同一次渲染再试）或被过滤
+      scrollRowIntoView(list, node)
+      locateScrolledRef.current = locateFolderId
+    })
+    return () => window.cancelAnimationFrame(raf)
+  }, [showPanel, locateFolderId, tree, expanded, searching, onlySelected, scrollRowIntoView])
   const outsideRows = useMemo(() => {
     const out: { id: string; name: string; fileCount: number }[] = []
     if (!onlySelected || isExclude) return out

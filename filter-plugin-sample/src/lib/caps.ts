@@ -90,6 +90,26 @@ export async function revealEntry(id: string): Promise<void> {
   await pixcall.entries.reveal(id)
 }
 
+/**
+ * v0.7.66：在资源管理器中「定位文件夹」（不是定位某个文件）。
+ *   先取文件夹的绝对路径（宿主 `entries.getPath` 对文件夹 id 也返回它自己的目录路径 ——
+ *   真机已验：子夹 → `D://1-参考案例//…//夹名`；库根 → `D://1-参考案例`），
+ *   再交给系统壳 `shell.showItemInFolder(path)`（Electron：打开父目录并选中这一项）。
+ * 为什么不走 `entries.reveal`：宿主那个"揭示"命令按条目定位，对文件夹条目不保证选中文件夹目录
+ *   （用户实测会定位到某个文件）；按路径走结果可控，且能区分「文件夹」与「图片」两种定位。
+ */
+export async function revealFolder(id: string): Promise<{ ok: boolean; reason: string }> {
+  if (!id) return { ok: false, reason: '没有文件夹 id' }
+  const p = await entryPath(id)
+  if (!p) return { ok: false, reason: '宿主没给出这个文件夹的绝对路径' }
+  try {
+    await pixcall.shell.showItemInFolder(p)
+    return { ok: true, reason: '' }
+  } catch (e) {
+    return { ok: false, reason: String((e as Error)?.message ?? e).slice(0, 140) }
+  }
+}
+
 export async function entryPath(id: string): Promise<string | null> {
   try {
     const p = await pixcall.entries.getPath(id)
