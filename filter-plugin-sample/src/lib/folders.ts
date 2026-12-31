@@ -143,6 +143,59 @@ export function buildFolderTree(
   return { byId, children }
 }
 
+/* ══════════════ v0.7.67：文件夹拖拽移动 ══════════════ */
+
+/** 拖拽文件夹专用的数据类型（与图片拖拽 ENTRY_DRAG_MIME 区分，dragover/drop 各走各的分支） */
+export const FOLDER_DRAG_MIME = 'application/x-pixcall-folders'
+
+export interface FolderMoveCheck {
+  /** 真正要移动的文件夹 id（已去掉「本来就在目标里」的和被已选祖先带上的子夹） */
+  ok: string[]
+  /** 本来就在目标文件夹里、不用动的 */
+  already: string[]
+  /** 非空 = 整次拖拽不允许（直接当提示文案用） */
+  blocked: string
+}
+
+/**
+ * 判断「把 ids 这批文件夹移到 targetId」能不能做。
+ *   · 库根文件夹不能移动
+ *   · 不能移到它自己里面 / 它自己的子文件夹里（任一被拖夹是目标本身或目标的祖先 → 整次拒绝）
+ *   · 本来就在目标夹里的跳过；一个都不用动 → blocked「已经在这个文件夹里了」
+ * 同时被选中的「父夹 + 子夹」只算父夹（子夹跟着父夹一起搬走，见 topLevelIds）。
+ */
+export function checkFolderMove(
+  tree: FolderTree,
+  ids: string[],
+  targetId: string,
+  rootFolderId: string | null,
+): FolderMoveCheck {
+  const uniq = [...new Set(ids.filter(Boolean))]
+  if (!targetId) return { ok: [], already: [], blocked: '没有落到文件夹上' }
+  if (uniq.length === 0) return { ok: [], already: [], blocked: '没有可移动的文件夹' }
+  if (rootFolderId && uniq.includes(rootFolderId)) {
+    return { ok: [], already: [], blocked: '库根文件夹不能移动' }
+  }
+  const tops = topLevelIds(tree, uniq)
+  const targetAncestors = ancestorsOf(tree, targetId)
+  for (const id of tops) {
+    if (id === targetId) return { ok: [], already: [], blocked: '不能把文件夹移到它自己里面' }
+    if (targetAncestors.includes(id)) return { ok: [], already: [], blocked: '不能把文件夹移到它自己的子文件夹里' }
+  }
+  const already: string[] = []
+  const ok: string[] = []
+  for (const id of tops) {
+    const f = tree.byId.get(id)
+    if (!f) continue
+    if ((f.parentId || '') === targetId) already.push(id)
+    else ok.push(id)
+  }
+  if (ok.length === 0) {
+    return { ok: [], already, blocked: already.length > 0 ? '已经在这个文件夹里了' : '没有可移动的文件夹' }
+  }
+  return { ok, already, blocked: '' }
+}
+
 /** 自身 + 所有子孙文件夹 id（includeSub=false 时只返回自身） */
 export function scopeFolderIds(tree: FolderTree, folderId: string, includeSub: boolean): Set<string> {
   const ids = new Set<string>([folderId])

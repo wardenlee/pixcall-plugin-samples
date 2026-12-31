@@ -32,6 +32,9 @@ import {
   folderChain,
   folderOrderMap,
   folderPath,
+  FOLDER_DRAG_MIME,
+  checkFolderMove,
+  ancestorsOf,
   groupByFolder,
   mergeRecentFolders,
   sortEntriesByFolderOrder,
@@ -345,6 +348,10 @@ export default function App() {
   const [dragTarget, setDragTarget] = useState<string | null>(null)
   /** v0.7.63：拖拽时是否按着 Ctrl（= 松开写系统剪贴板，不移动） */
   const [dragCopy, setDragCopy] = useState(false)
+  /** v0.7.67：正在拖拽的文件夹 id（拖文件夹期间非 null；与 dragIds（图片）互斥） */
+  const [folderDragIds, setFolderDragIds] = useState<string[] | null>(null)
+  /** v0.7.67：文件夹拖到不允许的落点（自身/子夹/现父夹）时的原因 —— 不给高亮，提示条红底显示 */
+  const [dragBlock, setDragBlock] = useState('')
   const [compareOpen, setCompareOpen] = useState<string[] | null>(null)
   /** v0.7.51：对比里「当前格」下标（null = 未点选；点某格后可滚轮/缩略图切换它的图） */
   const [compareActive, setCompareActive] = useState<number | null>(null)
@@ -667,6 +674,18 @@ export default function App() {
     },
     [folders, rootFolderId],
   )
+  /** v0.7.49：记住展开状态（最多 200 个 id）。v0.7.67 挪到前面：moveFoldersTo 移动成功后要自动展开目标夹 */
+  const saveExpandedFolders = useCallback((ids: string[]) => {
+    const uniq: string[] = []
+    const seen = new Set<string>()
+    for (const id of ids) {
+      if (!id || seen.has(id)) continue
+      seen.add(id)
+      uniq.push(id)
+      if (uniq.length >= 200) break
+    }
+    setExpandedFolders(uniq)
+  }, [])
   /** v0.7.63：cutIds 的同步镜像（document 级 drop/keydown 回调里读它，避免闭包过期） */
   const cutIdsRef = useRef<string[]>([])
   useEffect(() => {
@@ -674,6 +693,8 @@ export default function App() {
   }, [cutIds])
   /** v0.7.63：正在拖的条目 id 镜像（document 级 dragover/drop 回调里读它，避免闭包过期） */
   const dragIdsRef = useRef<string[] | null>(null)
+  /** v0.7.67：正在拖的文件夹 id 镜像（同上） */
+  const folderDragIdsRef = useRef<string[] | null>(null)
 
   const scoped = useMemo(() => filterByScope(fullData, scope, tree), [fullData, scope, tree])
 
@@ -1340,6 +1361,66 @@ export default function App() {
     [applyMovedLocal, folderDisplayName, notify],
   )
 
+  /* ══════════════ v0.7.67：文件夹拖拽移动 ══════════════
+     真机探针（2026-12-31）查实：宿主里文件夹也是条目，同一个 entries.update({ id, parentId }) 就能移；
+     子夹和文件随目录整体搬走；移回库根 = parentId 传库根夹 id；同级重名宿主自动改名「名-(1)」；
+     移到自身被宿主静默忽略（这里先在本地拦下并提示）；不弹确认框、不做撤销。 */
+  /** 把一批文件夹移动到 targetId（库根用 rootFolderId）；alreadyCount = 本来就在目标里被跳过的个数 */
+  const moveFoldersTo = useCallback(
+    async (ids: string[], targetId: string, alreadyCount = 0) => {
+      if (ids.length === 0 || !targetId) return
+      const targetName = folderDisplayName(targetId)
+      const oldNames = new Map(ids.map((id) => [id, tree.byId.get(id)?.name ?? '']))
+      const single = ids.length === 1
+      setBusy(true)
+      setProgress(
+        single
+          ? `正在移动文件夹「${oldNames.get(ids[0]) || ''}」→ 「${targetName}」…`
+          : `正在移动 ${ids.length} 个文件夹 → 「${targetName}」…`,
+      )
+      try {
+        const out = await moveEntriesToFolder(ids, targetId, (done, total) => {
+          setProgress(`正在移动文件夹… ${done}/${total} → 「${targetName}」`)
+        })
+        setProgress('')
+        if (out.ok.length === 0) {
+          notify(`移动失败：${out.failed[0]?.reason ?? '宿主没有接受'}`)
+          return
+        }
+        // 重读文件夹列表：宿主会重算总数；同级重名时还会把夹名改成「名-(1)」—— 以重读后的为准
+        const list = await listFolders().catch(() => null)
+        if (list) setFolders(list)
+        // Q2：移动成功后自动展开目标夹（连同它的祖先），让被移入的夹在树里看得见
+        saveExpandedFolders([...expandedFolders, targetId, ...ancestorsOf(tree, targetId)])
+        const renamed = list
+          ? out.ok
+              .map((id) => ({ id, was: oldNames.get(id) ?? '', now: list.find((f) => f.id === id)?.name ?? '' }))
+              .filter((x) => x.was && x.now && x.now !== x.was)
+          : []
+        if (single) {
+          const id = out.ok[0]
+          const was = oldNames.get(id) || ''
+          const hit = renamed.find((x) => x.id === id)
+          notify(
+            hit
+              ? `已把文件夹「${was}」移到「${targetName}」—— 目标里已有同名夹，宿主把它改名成了「${hit.now}」`
+              : `已把文件夹「${was}」移到「${targetName}」`,
+          )
+        } else {
+          const skipNote = alreadyCount > 0 ? `（另有 ${alreadyCount} 个本来就在「${targetName}」里）` : ''
+          const failNote = out.failed.length > 0 ? `；${out.failed.length} 个失败（${out.failed[0].reason}）` : ''
+          notify(`已把 ${out.ok.length} 个文件夹移到「${targetName}」${skipNote}${failNote}`)
+        }
+      } catch (e) {
+        setProgress('')
+        notify(`移动文件夹失败：${String((e as Error)?.message ?? e).slice(0, 140)}`)
+      } finally {
+        setBusy(false)
+      }
+    },
+    [tree, expandedFolders, saveExpandedFolders, folderDisplayName, notify],
+  )
+
   /** 把选中的文件以 Windows「文件列表」写进系统剪贴板（可粘到资源管理器 / 其他软件） */
   const copyEntriesToClipboard = useCallback(
     async (ids: string[]) => {
@@ -1511,10 +1592,23 @@ export default function App() {
     setDragTarget(null)
     setDragCopy(false)
   }, [])
+  /** v0.7.67：文件夹（左侧树行 / 文件夹卡片）开始拖拽：记下这次要拖的文件夹 id */
+  const onFolderDragStart = useCallback((ids: string[]) => {
+    if (ids.length === 0) return
+    folderDragIdsRef.current = ids
+    setFolderDragIds(ids)
+    setDragTarget(null)
+    setDragBlock('')
+    setDragCopy(false)
+  }, [])
+  const onScopeRowDragStart = useCallback((id: string) => onFolderDragStart([id]), [onFolderDragStart])
   const clearDrag = useCallback(() => {
     dragIdsRef.current = null
+    folderDragIdsRef.current = null
     setDragIds(null)
+    setFolderDragIds(null)
     setDragTarget(null)
+    setDragBlock('')
     setDragCopy(false)
   }, [])
 
@@ -1540,12 +1634,39 @@ export default function App() {
       return null
     }
     const onOver = (e: DragEvent) => {
+      const types = e.dataTransfer ? Array.from(e.dataTransfer.types) : []
+      // v0.7.67：文件夹拖拽（只做移动；Ctrl 对文件夹无特殊行为）—— 落点不合法时不给高亮，只提示原因
+      const fids = folderDragIdsRef.current
+      if (fids) {
+        if (!types.includes(FOLDER_DRAG_MIME)) return
+        e.preventDefault()
+        try {
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+        } catch {
+          /* ignore */
+        }
+        const t = resolveDrop(e.clientX, e.clientY)
+        if (!t) {
+          setDragTarget(null)
+          setDragBlock('')
+          return
+        }
+        const chk = checkFolderMove(tree, fids, t, rootFolderId)
+        if (chk.blocked) {
+          setDragTarget(null)
+          setDragBlock(chk.blocked)
+        } else {
+          setDragTarget(t)
+          setDragBlock('')
+        }
+        return
+      }
       if (!dragIdsRef.current) return
-      if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes(ENTRY_DRAG_MIME)) return
+      if (!types.includes(ENTRY_DRAG_MIME)) return
       e.preventDefault()
       const copy = e.ctrlKey || e.metaKey
       try {
-        e.dataTransfer.dropEffect = copy ? 'copy' : 'move'
+        if (e.dataTransfer) e.dataTransfer.dropEffect = copy ? 'copy' : 'move'
       } catch {
         /* ignore */
       }
@@ -1553,9 +1674,29 @@ export default function App() {
       setDragTarget(copy ? null : resolveDrop(e.clientX, e.clientY))
     }
     const onDrop = (e: DragEvent) => {
+      const types = e.dataTransfer ? Array.from(e.dataTransfer.types) : []
+      // v0.7.67：文件夹拖拽落点
+      const fids = folderDragIdsRef.current
+      if (fids) {
+        if (!types.includes(FOLDER_DRAG_MIME)) return
+        e.preventDefault()
+        const targetId = resolveDrop(e.clientX, e.clientY)
+        clearDrag()
+        if (!targetId) {
+          notify('没有落到文件夹上 —— 拖到左侧文件夹行 / 文件夹卡片 / 空白处（库根）再松手')
+          return
+        }
+        const chk = checkFolderMove(tree, fids, targetId, rootFolderId)
+        if (chk.blocked) {
+          notify(chk.blocked)
+          return
+        }
+        void moveFoldersTo(chk.ok, targetId, chk.already.length)
+        return
+      }
       const ids = dragIdsRef.current
       if (!ids) return
-      if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes(ENTRY_DRAG_MIME)) return
+      if (!types.includes(ENTRY_DRAG_MIME)) return
       e.preventDefault()
       const copy = e.ctrlKey || e.metaKey
       const targetId = copy ? null : resolveDrop(e.clientX, e.clientY)
@@ -1571,10 +1712,10 @@ export default function App() {
       void moveEntriesTo(ids, targetId)
     }
     const onEnd = () => {
-      if (dragIdsRef.current) clearDrag()
+      if (dragIdsRef.current || folderDragIdsRef.current) clearDrag()
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && dragIdsRef.current) clearDrag()
+      if (e.key === 'Escape' && (dragIdsRef.current || folderDragIdsRef.current)) clearDrag()
     }
     document.addEventListener('dragover', onOver, true)
     document.addEventListener('drop', onDrop, true)
@@ -1586,7 +1727,7 @@ export default function App() {
       document.removeEventListener('dragend', onEnd, true)
       document.removeEventListener('keydown', onKey, true)
     }
-  }, [rootFolderId, copyEntriesToClipboard, moveEntriesTo, notify, clearDrag, view, folderId])
+  }, [rootFolderId, copyEntriesToClipboard, moveEntriesTo, moveFoldersTo, notify, clearDrag, view, folderId, tree])
 
   /* ══════════════ v0.7.0：文件夹卡片多选 ══════════════ */
 
@@ -1950,19 +2091,6 @@ export default function App() {
       if (prev.includes(id)) return prev.filter((x) => x !== id)
       return [...prev, id].slice(-50)
     })
-  }, [])
-
-  /** v0.7.49：记住展开状态（最多 200 个 id） */
-  const saveExpandedFolders = useCallback((ids: string[]) => {
-    const uniq: string[] = []
-    const seen = new Set<string>()
-    for (const id of ids) {
-      if (!id || seen.has(id)) continue
-      seen.add(id)
-      uniq.push(id)
-      if (uniq.length >= 200) break
-    }
-    setExpandedFolders(uniq)
   }, [])
 
   const clearRecent = useCallback(() => {
@@ -4195,6 +4323,7 @@ export default function App() {
           dropTargetFolderId={dragTarget}
           onRowMenu={(ev, id, name) => void onScopeRowMenu(ev, id, name)}
           locateFolderId={locateImageFolderId}
+          onRowDragStart={onScopeRowDragStart}
         />
 
         <div className="metrics">
@@ -4530,6 +4659,7 @@ export default function App() {
               rootFolderId={rootFolderId}
               dropTargetFolderId={dragTarget}
               onEntryDragStart={onEntryDragStart}
+              onFolderDragStart={onFolderDragStart}
             />
           )}
         </div>
@@ -5041,6 +5171,24 @@ export default function App() {
         </div>
       )}
 
+      {/* v0.7.67：文件夹拖拽提示（松开后的动作与目标 / 不能移的原因） */}
+      {folderDragIds && (
+        <div
+          className={`drag-hint${dragBlock ? ' is-block' : dragTarget ? ' is-move' : ''}`}
+          data-drag-hint={dragBlock ? 'block' : dragTarget ? 'move' : 'none'}
+          data-drag-kind="folder"
+        >
+          {dragBlock
+            ? dragBlock
+            : dragTarget
+              ? folderDragIds.length === 1
+                ? `松开：移动文件夹「${folderDisplayName(folderDragIds[0])}」→ 「${folderDisplayName(dragTarget)}」`
+                : `松开：移动 ${folderDragIds.length} 个文件夹 → 「${folderDisplayName(dragTarget)}」`
+              : folderDragIds.length === 1
+                ? `拖动文件夹「${folderDisplayName(folderDragIds[0])}」：拖到左侧文件夹行 / 文件夹卡片 / 空白处（库根）`
+                : `拖动 ${folderDragIds.length} 个文件夹：拖到左侧文件夹行 / 文件夹卡片 / 空白处（库根）`}
+        </div>
+      )}
       {/* v0.7.63：拖拽提示（松开后的动作与目标）/ 剪切待粘贴提示 */}
       {dragIds && (
         <div

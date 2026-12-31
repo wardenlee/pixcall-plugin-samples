@@ -19,7 +19,7 @@
 import { memo, useMemo } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { placeholderLabel, thumbUrl, type MediaEntry } from '../lib/media'
-import { groupByFolder, type FolderBucket, type FolderTree } from '../lib/folders'
+import { FOLDER_DRAG_MIME, groupByFolder, type FolderBucket, type FolderTree } from '../lib/folders'
 import type { ClickMode } from '../lib/settings'
 import { ImageGrid, type GridSize, type SelectMode } from './ImageViews'
 
@@ -75,6 +75,7 @@ export const FolderView = memo(function FolderView({
   rootFolderId = null,
   dropTargetFolderId = null,
   onEntryDragStart,
+  onFolderDragStart,
 }: {
   /** 当前命中的全部结果 */
   entries: MediaEntry[]
@@ -114,6 +115,8 @@ export const FolderView = memo(function FolderView({
   dropTargetFolderId?: string | null
   /** v0.7.63：夹内网格开始拖拽图片（透传 App） */
   onEntryDragStart?: (ids: string[]) => void
+  /** v0.7.67：开始拖拽文件夹卡片（拖已选中的卡片 = 整批已选文件夹；拖未选中的 = 只拖这一张；b.id 为空=库根散图，不可拖） */
+  onFolderDragStart?: (ids: string[]) => void
 }) {
   const buckets = useMemo(() => {
     let bs = groupByFolder(entries, tree)
@@ -229,6 +232,20 @@ export const FolderView = memo(function FolderView({
               className={`folder-card${picked ? ' is-selected' : ''}${isDropTarget ? ' is-drop-target' : ''}`}
               data-folder-id={b.id}
               data-drop-folder={dropId || undefined}
+              draggable={Boolean(onFolderDragStart) && Boolean(b.id)}
+              onDragStart={(ev) => {
+                // v0.7.67：文件夹卡片拖拽移动 —— 库根散图（b.id 为空）不是真文件夹，不可拖
+                if (!onFolderDragStart || !b.id) {
+                  ev.preventDefault()
+                  return
+                }
+                // 拖已选中的卡片 = 整批已选文件夹（去掉空 id 的「库根散图」卡）；拖未选中的 = 只拖这一张（不改选择）
+                const ids = picked ? selectedFolderIds.filter((x) => Boolean(x)) : [b.id]
+                ev.dataTransfer.effectAllowed = 'move'
+                ev.dataTransfer.setData(FOLDER_DRAG_MIME, String(ids.length))
+                ev.dataTransfer.setData('text/plain', String(ids.length))
+                onFolderDragStart(ids)
+              }}
               aria-pressed={picked}
               title={`${b.path} · ${b.entries.length} 张\n${hint}；Ctrl+单击加减选、Shift+单击范围选（只选不进夹）`}
               onClick={(ev) => {

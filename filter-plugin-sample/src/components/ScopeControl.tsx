@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { IconChevronDown, IconFolder, IconLibrary, IconMenu } from './Icons'
-import { ancestorsOf, flattenFolders, folderPath, nextFolderSort, scopeFolderIds, scopeNames, topLevelIds, type FolderSort, type FolderSortKey, type FolderTree } from '../lib/folders'
+import { ancestorsOf, flattenFolders, folderPath, FOLDER_DRAG_MIME, nextFolderSort, scopeFolderIds, scopeNames, topLevelIds, type FolderSort, type FolderSortKey, type FolderTree } from '../lib/folders'
 import type { Scope } from '../lib/media'
 
 export function ScopeControl({
@@ -52,6 +52,7 @@ export function ScopeControl({
   dropTargetFolderId = null,
   onRowMenu,
   locateFolderId = null,
+  onRowDragStart,
 }: {
   scope: Scope
   tree: FolderTree
@@ -112,7 +113,11 @@ export function ScopeControl({
    * 只做视觉定位：不改勾选/范围；被搜索/仅已选过滤掉时不动。null = 不定位。
    */
   locateFolderId?: string | null
+  /** v0.7.67：开始拖拽树里的某个文件夹行（一次拖一个；库根行不可拖） */
+  onRowDragStart?: (id: string) => void
 }) {
+  /** v0.7.67：这一下 mousedown 是否落在复选框/展开按钮/星标上（落上了就不起拖，免得点控件手一抖变成拖文件夹） */
+  const rowDownCtrlRef = useRef(false)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   /** 全选语义：替换（默认，把已选换成当前搜索结果）/ 追加（并入已选） —— v0.3.5 用户要求 */
@@ -502,6 +507,21 @@ export function ScopeControl({
         data-partial={partial ? '1' : undefined}
         data-folder-id={pinnedRow ? undefined : r.id}
         data-drop-folder={r.id}
+        draggable={Boolean(onRowDragStart) && !isRootRow}
+        onMouseDown={(ev) => {
+          rowDownCtrlRef.current = Boolean((ev.target as HTMLElement).closest('input,button'))
+        }}
+        onDragStart={(ev) => {
+          // v0.7.67：树行拖拽移动（库根行不可拖；从控件上按下的不拖）
+          if (!onRowDragStart || isRootRow || rowDownCtrlRef.current) {
+            ev.preventDefault()
+            return
+          }
+          ev.dataTransfer.effectAllowed = 'move'
+          ev.dataTransfer.setData(FOLDER_DRAG_MIME, '1')
+          ev.dataTransfer.setData('text/plain', '1')
+          onRowDragStart(r.id)
+        }}
         onContextMenu={(ev) => {
           if (!onRowMenu) return
           ev.preventDefault()

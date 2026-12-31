@@ -4535,3 +4535,16 @@ body {
   line-height: 1;
   color: #e08a00;
 }
+
+/* ══════════ v0.7.67：文件夹拖拽移动（树行 / 卡片 → 树行 / 卡片 / 空白处=库根） ══════════ */
+/* 可拖的树行 / 卡片：手型提示 */
+.folder-row-wrap[draggable='true'] .folder-row {
+  cursor: grab;
+}
+.folder-card[draggable='true'] {
+  cursor: grab;
+}
+/* 拖到不允许的落点（自身 / 自己的子夹 / 已在其中）：提示条红底，与可移动的紫底区分 */
+.drag-hint.is-block {
+  background: #b3261e;
+}

@@ -296,10 +296,29 @@ function preloadScript(data) {
       window.__updated = (window.__updated || []).concat([rec]);
       // v0.7.63：移动文件（parentId）—— 记录调用并真改 mock 数据（同真宿主）
       if (p.parentId != null) {
-        window.__moved = (window.__moved || []).concat([{ id: p.id, parentId: p.parentId }]);
         if (window.__moveFailId && p.id === window.__moveFailId) throw new Error('mock：宿主拒绝移动这张');
         const mv = DATA.entries.find((x) => x.id === p.id);
-        if (mv) mv.parentId = String(p.parentId);
+        // v0.7.67：文件夹移动（宿主里文件夹也是条目，同一个 entries.update {id,parentId}）——
+        // 与条目移动分开记（__folderMoved），真改 mock 里的 parentId，并模拟宿主「同级重名自动改名 名-(1)」（探针查实）
+        const mf = DATA.folders.find((x) => x.id === p.id);
+        if (mf && !mv) {
+          if (window.__folderMoveFailId && p.id === window.__folderMoveFailId) throw new Error('mock：宿主拒绝移动这个文件夹');
+          const tp = String(p.parentId);
+          mf.parentId = tp;
+          let nm = mf.name, n = 1;
+          while (DATA.folders.some((x) => x.id !== mf.id && x.parentId === tp && x.name.toLowerCase() === nm.toLowerCase())) {
+            nm = mf.name + '-(' + n + ')';
+            n += 1;
+          }
+          if (nm !== mf.name) {
+            mf.name = nm;
+            window.__folderRenamed = (window.__folderRenamed || []).concat([{ id: mf.id, name: nm }]);
+          }
+          window.__folderMoved = (window.__folderMoved || []).concat([{ id: p.id, parentId: tp }]);
+        } else {
+          window.__moved = (window.__moved || []).concat([{ id: p.id, parentId: p.parentId }]);
+          if (mv) mv.parentId = String(p.parentId);
+        }
       }
       // 2026-12-01：真宿主写完就是真变了，getByIds 立刻能读到新状态。
       // mock 以前只记录不改数据 → 「合并」这类"读-改-写"逻辑在脚本层根本验不出来。
@@ -11200,6 +11219,231 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     '75j 第 1 张移到库根（parentId=1）后选中它：定位到库根行（is-located + ◎），范围仍全库',
     dragOk75j && after75j.moved.length === 1 && after75j.moved[0].parentId === '1' && loc75j.loc.length === 1 && loc75j.loc[0] === '1' && loc75j.rootLoc === 1 && loc75j.dotRoot === 1 && !/folders/.test(loc75j.scope),
     JSON.stringify({ after75j, loc75j }),
+  )
+
+  /* ══════════════ §76（v0.7.67）：文件夹拖拽移动 ══════════════
+     起点：左侧树行 / 文件夹视图卡片；落点：树行（含库根行）/ 卡片 / 文件夹主视图空白（=库根）。
+     合成拖拽：mousedown（名字/卡片本体，非控件）→ dragstart → dragover（算坐标）→ 读悬停态 → drop。 */
+  const fdrag76 = async (fromSel, toSel, opts = {}) => {
+    const started = await page.evaluate(({ fromSel }) => {
+      const src = document.querySelector(fromSel)
+      if (!src) return false
+      const dt = new DataTransfer()
+      window.__dt76 = dt
+      // 真实拖拽前必有 mousedown；树行靠它判断「是不是从复选框/展开按钮/星标上按下的」
+      const down = src.querySelector('.folder-name') || src
+      down.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
+      src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }))
+      return true
+    }, { fromSel })
+    if (!started) return { ok: false, reason: 'source-not-found' }
+    await wait(120)
+    const hover = await page.evaluate(({ toSel, ctrlKey }) => {
+      const t = document.querySelector(toSel)
+      if (!t || !window.__dt76) return null
+      const r = t.getBoundingClientRect()
+      const x = Math.round(r.left + r.width * 0.5)
+      const y = Math.round(r.top + Math.min(Math.max(6, r.height * 0.5), 12))
+      window.__pt76 = { x, y }
+      t.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: window.__dt76, clientX: x, clientY: y, ctrlKey: Boolean(ctrlKey) }))
+      return { x, y }
+    }, { toSel, ctrlKey: Boolean(opts.ctrlKey) })
+    if (!hover) return { ok: false, reason: 'target-not-found' }
+    await wait(280)
+    const mid = await page.evaluate(() => {
+      const h = document.querySelector('.drag-hint[data-drag-kind="folder"]')
+      return {
+        hint: h ? h.innerText : '',
+        kind: h ? h.getAttribute('data-drag-hint') : '',
+        cls: h ? String(h.className) : '',
+        targets: [...document.querySelectorAll('.is-drop-target')].map((x) => x.getAttribute('data-folder-id') || x.getAttribute('data-drop-folder') || ''),
+      }
+    })
+    await page.evaluate(({ ctrlKey }) => {
+      const p = window.__pt76
+      const dt = window.__dt76
+      if (!p || !dt) return
+      const el = document.elementFromPoint(p.x, p.y) || document.body
+      el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: p.x, clientY: p.y, ctrlKey: Boolean(ctrlKey) }))
+      window.__dt76 = null
+    }, { ctrlKey: Boolean(opts.ctrlKey) })
+    await wait(800)
+    return { ok: true, mid }
+  }
+  const toast76 = () => page.evaluate(() => ((document.querySelector('.toast') || {}).innerText || '').trim())
+  const fmoved76 = () => page.evaluate(() => (window.__folderMoved || []).slice())
+  const rowPad76 = (fid) => page.evaluate((f) => {
+    const el = document.querySelector(`.folder-row-wrap[data-folder-id="${f}"]`)
+    return el ? el.style.paddingLeft : null
+  }, fid)
+
+  /* 准备：切到「文件夹」视图（主视图），范围保持全库；展开 f1（f1a 行要在 DOM 里） */
+  await page.locator('.view-switch button', { hasText: '文件夹' }).click().catch(() => {})
+  await page.waitForSelector('.folder-card[data-folder-id="f1"]', { timeout: 8000 })
+  await wait(500)
+  await page.evaluate(() => { window.__moved = []; window.__folderMoved = []; window.__folderRenamed = [] })
+  const hasF1aRow76 = await page.evaluate(() => Boolean(document.querySelector('.folder-row-wrap[data-folder-id="f1a"]')))
+  if (!hasF1aRow76) {
+    await page.locator('.folder-row-wrap[data-folder-id="f1"] .folder-carets').click()
+    await wait(350)
+  }
+  const attr76 = await page.evaluate(() => ({
+    f1: document.querySelector('.folder-row-wrap[data-folder-id="f1"]').getAttribute('draggable'),
+    root: document.querySelector('.folder-row-wrap[data-root-row="1"]').getAttribute('draggable'),
+    cardF1: document.querySelector('.folder-card[data-folder-id="f1"]').getAttribute('draggable'),
+    cardRoot: (() => { const c = document.querySelector('.folder-card[data-folder-id="1"]'); return c ? c.getAttribute('draggable') : 'missing' })(),
+    f1aRow: Boolean(document.querySelector('.folder-row-wrap[data-folder-id="f1a"]')),
+  }))
+  ok(
+    '76 准备：树行/卡片带 draggable=true；库根行不可拖（draggable=false）；库根文件夹卡片（01-参考库）可拖但会被拦；f1a 行在树里',
+    attr76.f1 === 'true' && attr76.root === 'false' && attr76.cardF1 === 'true' && attr76.cardRoot === 'true' && attr76.f1aRow,
+    JSON.stringify(attr76),
+  )
+
+  /* 76a 非法落点：拖到自身 → 不给高亮、提示「不能把文件夹移到它自己里面」、松手不调宿主 */
+  const d76a = await fdrag76('.folder-row-wrap[data-folder-id="f1"]', '.folder-row-wrap[data-folder-id="f1"]')
+  const t76a = await toast76()
+  const m76a = await fmoved76()
+  const moved76a = await page.evaluate(() => (window.__moved || []).length)
+  ok(
+    '76a 树行 f1 拖到它自己：提示条红底「不能把文件夹移到它自己里面」、无落点高亮、松手后不移动（宿主没被调）',
+    d76a.ok && d76a.mid.hint === '不能把文件夹移到它自己里面' && d76a.mid.kind === 'block' && /is-block/.test(d76a.mid.cls) && d76a.mid.targets.length === 0 && t76a === '不能把文件夹移到它自己里面' && m76a.length === 0 && moved76a === 0,
+    JSON.stringify({ mid: d76a.mid, t76a, m76a }),
+  )
+
+  /* 76b 非法落点：拖到自己的子夹（f1 → f1a）→ 拒绝 */
+  const d76b = await fdrag76('.folder-row-wrap[data-folder-id="f1"]', '.folder-row-wrap[data-folder-id="f1a"]')
+  const t76b = await toast76()
+  ok(
+    '76b 树行 f1 拖到它的子夹 f1a：提示「不能把文件夹移到它自己的子文件夹里」、无高亮、不移动',
+    d76b.ok && d76b.mid.hint === '不能把文件夹移到它自己的子文件夹里' && d76b.mid.kind === 'block' && d76b.mid.targets.length === 0 && t76b === '不能把文件夹移到它自己的子文件夹里' && (await fmoved76()).length === 0,
+    JSON.stringify({ mid: d76b.mid, t76b }),
+  )
+
+  /* 76c 非法落点：拖到当前父夹（f1a → f1）→ 提示「已经在这个文件夹里了」不动作 */
+  const d76c = await fdrag76('.folder-row-wrap[data-folder-id="f1a"]', '.folder-row-wrap[data-folder-id="f1"]')
+  const t76c = await toast76()
+  ok(
+    '76c 树行 f1a 拖到它现在的父夹 f1：提示「已经在这个文件夹里了」、无高亮、不移动',
+    d76c.ok && d76c.mid.hint === '已经在这个文件夹里了' && d76c.mid.kind === 'block' && d76c.mid.targets.length === 0 && t76c === '已经在这个文件夹里了' && (await fmoved76()).length === 0,
+    JSON.stringify({ mid: d76c.mid, t76c }),
+  )
+
+  /* 76d 树行 → 树行：f1a 拖到 f2 → 移动成功、提示条紫底、目标行高亮、自动展开 f2、f1a 行变深一层（paddingLeft 28px） */
+  const d76d = await fdrag76('.folder-row-wrap[data-folder-id="f1a"]', '.folder-row-wrap[data-folder-id="f2"]')
+  const t76d = await toast76()
+  const m76d = await fmoved76()
+  const pad76d = await rowPad76('f1a')
+  const exp76d = await page.evaluate(() => { const s = JSON.parse(String(window.__readKey('settings') || '{}')); return Array.isArray(s.scopeExpandedFolders) ? s.scopeExpandedFolders : [] })
+  const moved76d = await page.evaluate(() => (window.__moved || []).length)
+  const hintGone76d = await page.evaluate(() => Boolean(document.querySelector('.drag-hint')))
+  ok(
+    '76d 树行 f1a → 树行 f2：悬停时紫底提示「松开：移动文件夹「01a-细分空间」→ 「02-同业珠宝空间」」+ f2 行高亮；松手后 __folderMoved=[f1a→f2]、未走图片移动、toast 正确、f2 自动展开（f1a 行出现且缩进 28px）、提示条消失',
+    d76d.ok && d76d.mid.hint === '松开：移动文件夹「01a-细分空间」→ 「02-同业珠宝空间」' && d76d.mid.kind === 'move' && d76d.mid.targets.includes('f2') &&
+      JSON.stringify(m76d) === JSON.stringify([{ id: 'f1a', parentId: 'f2' }]) && moved76d === 0 && t76d === '已把文件夹「01a-细分空间」移到「02-同业珠宝空间」' &&
+      pad76d === '28px' && exp76d.includes('f2') && !hintGone76d,
+    JSON.stringify({ mid: d76d.mid, t76d, m76d, pad76d, exp76d, hintGone76d }),
+  )
+
+  /* 76e 树行 → 库根行：f1a 拖到库根行 → parentId=1、toast「移到「库根」」、f1a 行缩进回到一级（14px） */
+  const d76e = await fdrag76('.folder-row-wrap[data-folder-id="f1a"]', '.folder-row-wrap[data-root-row="1"]')
+  const t76e = await toast76()
+  const m76e = await fmoved76()
+  const pad76e = await rowPad76('f1a')
+  ok(
+    '76e 树行 f1a → 库根行：悬停提示「松开：移动文件夹「01a-细分空间」→ 「库根」」+ 库根行高亮；松手后 __folderMoved 末条 f1a→1、toast 正确、f1a 回到一级缩进 14px',
+    d76e.ok && d76e.mid.hint === '松开：移动文件夹「01a-细分空间」→ 「库根」' && d76e.mid.kind === 'move' && d76e.mid.targets.includes('1') &&
+      m76e.length === 2 && JSON.stringify(m76e[1]) === JSON.stringify({ id: 'f1a', parentId: '1' }) && t76e === '已把文件夹「01a-细分空间」移到「库根」' && pad76e === '14px',
+    JSON.stringify({ mid: d76e.mid, t76e, m76e, pad76e }),
+  )
+
+  /* 76f 卡片 → 树行：f1a 卡片拖到 f1 行 → 移回 f1、toast、f1a 行缩进 28px */
+  const d76f = await fdrag76('.folder-card[data-folder-id="f1a"]', '.folder-row-wrap[data-folder-id="f1"]')
+  const t76f = await toast76()
+  const m76f = await fmoved76()
+  const pad76f = await rowPad76('f1a')
+  ok(
+    '76f 文件夹卡片 f1a → 树行 f1：悬停提示「松开：移动文件夹「01a-细分空间」→ 「01-品牌珠宝空间」」+ f1 行高亮；松手后 __folderMoved 末条 f1a→f1、toast 正确、f1a 行缩进 28px',
+    d76f.ok && d76f.mid.hint === '松开：移动文件夹「01a-细分空间」→ 「01-品牌珠宝空间」' && d76f.mid.kind === 'move' && d76f.mid.targets.includes('f1') &&
+      m76f.length === 3 && JSON.stringify(m76f[2]) === JSON.stringify({ id: 'f1a', parentId: 'f1' }) && t76f === '已把文件夹「01a-细分空间」移到「01-品牌珠宝空间」' && pad76f === '28px',
+    JSON.stringify({ mid: d76f.mid, t76f, m76f, pad76f }),
+  )
+
+  /* 76g 卡片 → 文件夹主视图空白（=库根）：f1a 卡片拖到 .fv-head 空白 → 移到库根 */
+  const d76g = await fdrag76('.folder-card[data-folder-id="f1a"]', '.fv-head')
+  const t76g = await toast76()
+  const m76g = await fmoved76()
+  ok(
+    '76g 文件夹卡片 f1a → 文件夹主视图空白处（库根）：悬停提示「→ 「库根」」；松手后 __folderMoved 末条 f1a→1、toast 正确',
+    d76g.ok && d76g.mid.hint === '松开：移动文件夹「01a-细分空间」→ 「库根」' && d76g.mid.kind === 'move' &&
+      m76g.length === 4 && JSON.stringify(m76g[3]) === JSON.stringify({ id: 'f1a', parentId: '1' }) && t76g === '已把文件夹「01a-细分空间」移到「库根」',
+    JSON.stringify({ mid: d76g.mid, t76g, m76g }),
+  )
+
+  /* 76h 多选整批：Ctrl+单击选中 f1、f2 两张卡片 → 拖 f1 卡片到 f1a 卡片 → 两个一起移进 f1a（卡片→卡片） */
+  await page.locator('.folder-card[data-folder-id="f1"]').click({ modifiers: ['Control'] })
+  await wait(250)
+  await page.locator('.folder-card[data-folder-id="f2"]').click({ modifiers: ['Control'] })
+  await wait(350)
+  const sel76h = await page.evaluate(() => [...document.querySelectorAll('.folder-card.is-selected')].map((x) => x.getAttribute('data-folder-id')).sort())
+  const d76h = await fdrag76('.folder-card[data-folder-id="f1"]', '.folder-card[data-folder-id="f1a"]')
+  const t76h = await toast76()
+  const m76h = await fmoved76()
+  const moved76h = await page.evaluate(() => (window.__moved || []).length)
+  ok(
+    '76h 卡片多选（f1+f2）拖其中一张 f1 → 落点 f1a 卡片：悬停提示「松开：移动 2 个文件夹 → 「01a-细分空间」」+ f1a 卡片高亮；松手后两张一起移动（__folderMoved 末两条 f1→f1a、f2→f1a）、toast「已把 2 个文件夹移到…」、未走图片移动',
+    JSON.stringify(sel76h) === JSON.stringify(['f1', 'f2']) && d76h.ok && d76h.mid.hint === '松开：移动 2 个文件夹 → 「01a-细分空间」' && d76h.mid.kind === 'move' && d76h.mid.targets.includes('f1a') &&
+      m76h.length === 6 && JSON.stringify(m76h.slice(4)) === JSON.stringify([{ id: 'f1', parentId: 'f1a' }, { id: 'f2', parentId: 'f1a' }]) &&
+      t76h === '已把 2 个文件夹移到「01a-细分空间」' && moved76h === 0,
+    JSON.stringify({ sel76h, mid: d76h.mid, t76h, m76h: m76h.slice(4), moved76h }),
+  )
+
+  /* 76i 全已在目标里（多选整批拖回现父夹）→ 提示「已经在这个文件夹里了」、不调宿主 */
+  const d76i = await fdrag76('.folder-card[data-folder-id="f1"]', '.folder-card[data-folder-id="f1a"]')
+  const t76i = await toast76()
+  ok(
+    '76i 多选 f1+f2 都已在 f1a 里，再拖到 f1a 卡片：提示「已经在这个文件夹里了」、无高亮、宿主没被调',
+    d76i.ok && d76i.mid.hint === '已经在这个文件夹里了' && d76i.mid.kind === 'block' && d76i.mid.targets.length === 0 && t76i === '已经在这个文件夹里了' && (await fmoved76()).length === 6,
+    JSON.stringify({ mid: d76i.mid, t76i }),
+  )
+
+  /* 76j 从复选框上按下不起拖（拖拽起点在控件上 → preventDefault、不设数据、无提示条） */
+  const ctl76j = await page.evaluate(() => {
+    const row = document.querySelector('.folder-row-wrap[data-folder-id="f2"]')
+    if (!row) return { missing: true }
+    const cb = row.querySelector('input[type="checkbox"]')
+    cb.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
+    const dt = new DataTransfer()
+    const ev = new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt })
+    row.dispatchEvent(ev)
+    return { missing: false, prevented: ev.defaultPrevented, types: [...dt.types], hint: Boolean(document.querySelector('.drag-hint[data-drag-kind="folder"]')) }
+  })
+  ok(
+    '76j 从树行复选框上按下再拖：不起拖（dragstart 被拦下、没写入拖拽数据、无提示条）',
+    !ctl76j.missing && ctl76j.prevented === true && ctl76j.types.length === 0 && ctl76j.hint === false,
+    JSON.stringify(ctl76j),
+  )
+
+  /* 76k Ctrl+拖文件夹 = 仍按移动处理（不写系统剪贴板、不走图片复制分支）——此时多选 f1+f2 仍在，一起拖到库根行 */
+  const d76k = await fdrag76('.folder-card[data-folder-id="f1"]', '.folder-row-wrap[data-root-row="1"]', { ctrlKey: true })
+  const t76k = await toast76()
+  const m76k = await fmoved76()
+  const moved76k = await page.evaluate(() => (window.__moved || []).length)
+  ok(
+    '76k 按住 Ctrl 拖文件夹（多选 f1+f2 → 库根行）：仍按移动处理（__folderMoved 末两条 f1→1、f2→1；没走图片复制/移动；toast「已把 2 个文件夹移到「库根」」）',
+    d76k.ok && d76k.mid.hint === '松开：移动 2 个文件夹 → 「库根」' && d76k.mid.kind === 'move' && d76k.mid.targets.includes('1') &&
+      m76k.length === 8 && JSON.stringify(m76k.slice(6)) === JSON.stringify([{ id: 'f1', parentId: '1' }, { id: 'f2', parentId: '1' }]) &&
+      t76k === '已把 2 个文件夹移到「库根」' && moved76k === 0,
+    JSON.stringify({ mid: d76k.mid, t76k, m76k: m76k.slice(6), moved76k }),
+  )
+
+  /* 76l 库根文件夹卡片（id=1，01-参考库）不能移动：拖到 f1a 卡片 → 提示「库根文件夹不能移动」、无高亮、不调宿主 */
+  const d76l = await fdrag76('.folder-card[data-folder-id="1"]', '.folder-card[data-folder-id="f1a"]')
+  const t76l = await toast76()
+  ok(
+    '76l 库根文件夹卡片（01-参考库）拖到 f1a 卡片：提示「库根文件夹不能移动」、无高亮、宿主没被调',
+    d76l.ok && d76l.mid.hint === '库根文件夹不能移动' && d76l.mid.kind === 'block' && d76l.mid.targets.length === 0 && t76l === '库根文件夹不能移动' && (await fmoved76()).length === 8,
+    JSON.stringify({ mid: d76l.mid, t76l }),
   )
 
   console.log('\n== 13. 控制台错误 ==')
