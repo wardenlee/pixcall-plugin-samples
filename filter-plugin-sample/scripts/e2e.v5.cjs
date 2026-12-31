@@ -11221,6 +11221,140 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     JSON.stringify({ after75j, loc75j }),
   )
 
+  /* ══════════════ §77（v0.7.68）：多选文件夹范围也定位图片所在夹 ══════════════
+     修复：以前用 topLevelIds(scope.ids).length === 1 判「单夹」，把「勾父夹连带子夹（含子文件夹）」
+     「父+子都勾」「勾库根行（全树勾上）」都误判成单夹 → 不定位；且「仅已选」模式直接跳过定位。
+     现在：只有 scope.ids 恰好 1 个才不跟；其余（含仅已选）照常定位。 */
+  console.log('\n== 77. v0.7.68（多选文件夹范围也定位图片所在夹：父夹带子夹 / 选 f1 的图 / 勾库根行 / 仅已选 / 平级多选 / 单夹仍不跟） ==')
+  // 准备：看图视图、全库、清空选中；展开 f1（f1a 行在 DOM 里）
+  await page.locator('[data-scope-all="1"]').first().click()
+  await wait(350)
+  await page.keyboard.press('Escape')
+  await wait(250)
+  const hasF1aRow77 = await page.evaluate(() => Boolean(document.querySelector('.folder-row-wrap[data-folder-id="f1a"]')))
+  if (!hasF1aRow77) {
+    await page.locator('.folder-row-wrap[data-folder-id="f1"] .folder-carets').click()
+    await wait(350)
+  }
+  const cb77 = (fid) => page.locator(`.folder-row-wrap[data-folder-id="${fid}"] .folder-row input[type="checkbox"]`)
+  const loc77 = () => page.evaluate(() => ({
+    loc: [...document.querySelectorAll('.folder-row-wrap.is-located')].map((x) => x.getAttribute('data-folder-id')),
+    dots: document.querySelectorAll('[data-loc-dot]').length,
+    checked: [...document.querySelectorAll('.folder-row-wrap.on')].map((x) => x.getAttribute('data-folder-id')).sort(),
+    rows: [...document.querySelectorAll('.folder-row-wrap[data-folder-id]')].map((x) => x.getAttribute('data-folder-id')),
+    scope: String(window.__readKey('saved-scope') || ''),
+    cells: document.querySelectorAll('.grid-cell').length,
+  }))
+  /** 点一张属于条目编号 [lo, hi) 的图（编号 = entry id 末 3 位：<300 f1 / 300–419 f1a / 420–499 f2）；不在首屏就往下滚再找 */
+  const clickCell77 = async (lo, hi) => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const clicked = await page.evaluate(({ lo, hi }) => {
+        const cells = [...document.querySelectorAll('.grid-cell')]
+        const c = cells.find((x) => {
+          const n = Number((x.getAttribute('data-entry-id') || '').slice(-3))
+          return n >= lo && n < hi
+        })
+        if (!c) return null
+        c.click()
+        return c.getAttribute('data-entry-id')
+      }, { lo, hi })
+      if (clicked) { await wait(700); return clicked }
+      await page.evaluate(() => { const s = document.querySelector('.grid-scroll'); if (s) s.scrollTop = s.scrollHeight })
+      await wait(450)
+    }
+    return null
+  }
+
+  /* 77a 含子文件夹开着：只勾父夹 f1 → 面板勾上 f1+f1a 两个框（scope.ids=[f1,f1a]）→ 选 f1a 的图 → 定位 f1a */
+  await cb77('f1').check()
+  await wait(450)
+  const pre77a = await loc77()
+  const id77a = await clickCell77(300, 420)
+  const after77a = await loc77()
+  ok(
+    '77a 勾父夹 f1（含子文件夹 → 面板勾了 f1+f1a 两个框）后选 f1a 的图：左侧定位到 f1a 行（is-located + ◎），勾选与范围不变',
+    pre77a.checked.join(',') === 'f1,f1a' && JSON.parse(pre77a.scope).ids.slice().sort().join(',') === 'f1,f1a' && Boolean(id77a) &&
+      after77a.loc.length === 1 && after77a.loc[0] === 'f1a' && after77a.dots === 1 && after77a.checked.join(',') === 'f1,f1a',
+    JSON.stringify({ pre77a, id77a, after77a }),
+  )
+
+  /* 77b 父+子都勾（同一 scope）→ 选 f1 的图 → 定位 f1（旧实现 topLevelIds=1 误判单夹 → 不定位） */
+  const id77b = await clickCell77(1, 300)
+  const after77b = await loc77()
+  ok(
+    '77b 同样多选（f1+f1a）改选 f1 的图：定位跟到 f1 行（旧实现会误判成单夹不定位）',
+    Boolean(id77b) && after77b.loc.length === 1 && after77b.loc[0] === 'f1' && after77b.dots === 1,
+    JSON.stringify({ id77b, after77b }),
+  )
+
+  /* 77c 勾库根行（全树都勾上，scope 仍是 folders）→ 选 f1a 的图 → 定位 f1a（旧实现 topLevelIds=['1'] 误判单夹） */
+  await page.locator('[data-scope-all="1"]').first().click()
+  await wait(350)
+  await page.locator('.folder-row-wrap[data-root-row="1"] input[type="checkbox"]').check()
+  await wait(500)
+  const pre77c = await loc77()
+  const id77c = await clickCell77(300, 420)
+  const after77c = await loc77()
+  ok(
+    '77c 勾库根行（全树都勾上，kind=folders）后选 f1a 的图：左侧定位到 f1a 行（is-located + ◎）',
+    JSON.parse(pre77c.scope).kind === 'folders' && JSON.parse(pre77c.scope).ids.includes('1') && pre77c.checked.join(',') === '1,f1,f1a,f2' &&
+      Boolean(id77c) && after77c.loc.length === 1 && after77c.loc[0] === 'f1a' && after77c.dots === 1,
+    JSON.stringify({ pre77c, id77c, after77c }),
+  )
+
+  /* 77d 平级多选（f1a + f2）→ 选 f1a 的图定位 f1a、改选 f2 的图定位 f2（回归：原来就能跟） */
+  await page.locator('[data-scope-all="1"]').first().click()
+  await wait(350)
+  await cb77('f1a').check()
+  await wait(300)
+  await cb77('f2').check()
+  await wait(450)
+  const id77d1 = await clickCell77(300, 420)
+  const after77d1 = await loc77()
+  const id77d2 = await clickCell77(420, 500)
+  const after77d2 = await loc77()
+  ok(
+    '77d 平级多选 f1a+f2：选 f1a 的图定位 f1a → 改选 f2 的图定位 f2',
+    Boolean(id77d1) && after77d1.loc.join(',') === 'f1a' && Boolean(id77d2) && after77d2.loc.join(',') === 'f2' && after77d2.dots === 1,
+    JSON.stringify({ id77d1, after77d1, id77d2, after77d2 }),
+  )
+
+  /* 77e 仅已选 开着（多选 f1a+f2）：列表只剩 f1a/f2 两行 → 选 f1a 的图仍定位 f1a、选 f2 的图定位 f2 */
+  await page.locator('.scope-only').click()
+  await wait(450)
+  const pre77e = await loc77()
+  const id77e1 = await clickCell77(300, 420)
+  const after77e1 = await loc77()
+  const id77e2 = await clickCell77(420, 500)
+  const after77e2 = await loc77()
+  ok(
+    '77e 仅已选开着（列表只剩 f1a/f2 两行）：选 f1a 的图定位 f1a → 选 f2 的图定位 f2（旧实现「仅已选」直接不定位）',
+    pre77e.rows.slice().sort().join(',') === 'f1a,f2' && Boolean(id77e1) && after77e1.loc.join(',') === 'f1a' && after77e1.dots === 1 &&
+      Boolean(id77e2) && after77e2.loc.join(',') === 'f2' && after77e2.dots === 1,
+    JSON.stringify({ pre77e, id77e1, after77e1, id77e2, after77e2 }),
+  )
+  await page.locator('.scope-only').click()
+  await wait(350)
+
+  /* 77f 真的只勾 1 个文件夹（f2，叶子）→ 仍不跟图（保留原口径） */
+  await page.locator('[data-scope-all="1"]').first().click()
+  await wait(350)
+  await cb77('f2').check()
+  await wait(450)
+  await clickCell77(420, 500)
+  const after77f = await loc77()
+  ok(
+    '77f 真的只勾 1 个文件夹（f2）时选该夹的图：仍不出现定位高亮（单夹不跟图的口径保留）',
+    JSON.parse(after77f.scope).ids.length === 1 && after77f.loc.length === 0 && after77f.dots === 0,
+    JSON.stringify(after77f),
+  )
+
+  /* 收尾：回全库、清空选中（§76 需要全库 + 看图/文件夹视图的卡片齐全） */
+  await page.locator('[data-scope-all="1"]').first().click()
+  await wait(350)
+  await page.keyboard.press('Escape')
+  await wait(250)
+
   /* ══════════════ §76（v0.7.67）：文件夹拖拽移动 ══════════════
      起点：左侧树行 / 文件夹视图卡片；落点：树行（含库根行）/ 卡片 / 文件夹主视图空白（=库根）。
      合成拖拽：mousedown（名字/卡片本体，非控件）→ dragstart → dragover（算坐标）→ 读悬停态 → drop。 */

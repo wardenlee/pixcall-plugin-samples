@@ -999,7 +999,11 @@ export default function App() {
    */
   const locateImageFolderId = useMemo<string | null>(() => {
     if (view !== 'grid') return null
-    if (scope.kind === 'folders' && topLevelIds(tree, scope.ids).length === 1) return null
+    /* v0.7.68：只有「真的只勾了一个文件夹」（scope.ids 恰好 1 个）才不跟图 —— 面板滚动跟着范围走。
+       勾了多个文件夹、勾一个父夹连带子夹（含子文件夹开着时面板会勾上父夹+整棵子树）、勾了库根行（全树都勾上）
+       都算多选 → 照常定位。以前用 topLevelIds(...).length === 1 判「单夹」，把「父夹带子夹」「库根行」也当成单夹
+       而不定位，导致多选文件夹时多数时候不跟图（用户 2026-12-31 反馈）。 */
+    if (scope.kind === 'folders' && scope.ids.length === 1) return null
     const targetId = viewerIdx !== null ? (activeList[viewerIdx]?.id ?? null) : selection.length === 1 ? selection[0] : null
     if (!targetId) return null
     const pid = allById.get(targetId)?.parentId || ''

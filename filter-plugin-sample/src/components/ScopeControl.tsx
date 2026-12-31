@@ -720,7 +720,9 @@ export function ScopeControl({
      App 传 locateFolderId = 当前选中/正在看的那张图所在夹（只在范围=全库/多选/排除时给值）。
      这里做三件事：补展开它的祖先（只内存，不写进设置）→ 滚进可见区 → 行上挂 is-located 高亮。
      与「已勾选」区分：勾选是浅紫底（.on），定位是橙条+橙框+◎（.is-located），两者可同时出现也分得清。
-     不满足条件（面板没开 / 正在搜索 / 仅已选 / 夹不在树里 / 被「只看有命中」滤掉）一律不动。 */
+     v0.7.68：去掉「仅已选」的早退 —— 多选文件夹后常开「仅已选」看这批夹，图所在夹本来就在列表里，照样定位
+     （祖先补展开只内存；目标夹没被过滤掉时自然会出现在列表里，找不到行就什么也不动）。
+     不满足条件（面板没开 / 正在搜索 / 夹不在树里 / 被「只看有命中」滤掉）一律不动。 */
   const locateScrolledRef = useRef<string>('')
   useEffect(() => {
     locateScrolledRef.current = ''
@@ -728,7 +730,7 @@ export function ScopeControl({
 
   useEffect(() => {
     if (!showPanel || !locateFolderId) return
-    if (searching || onlySelected) return
+    if (searching) return
     if (!tree.byId.has(locateFolderId)) return
     if (scopeOnlyHit && (hitByFolder.get(locateFolderId) ?? 0) <= 0) return
     const need = ancestorsOf(tree, locateFolderId)
@@ -738,11 +740,11 @@ export function ScopeControl({
       for (const id of need) next.add(id)
       return next
     })
-  }, [showPanel, locateFolderId, tree, searching, onlySelected, scopeOnlyHit, hitByFolder])
+  }, [showPanel, locateFolderId, tree, searching, scopeOnlyHit, hitByFolder])
 
   useEffect(() => {
     if (!showPanel || !locateFolderId) return
-    if (searching || onlySelected) return
+    if (searching) return
     if (locateScrolledRef.current === locateFolderId) return
     const raf = window.requestAnimationFrame(() => {
       const list = listRef.current
@@ -759,7 +761,7 @@ export function ScopeControl({
       locateScrolledRef.current = locateFolderId
     })
     return () => window.cancelAnimationFrame(raf)
-  }, [showPanel, locateFolderId, tree, expanded, searching, onlySelected, scrollRowIntoView])
+  }, [showPanel, locateFolderId, tree, expanded, searching, scrollRowIntoView])
   const outsideRows = useMemo(() => {
     const out: { id: string; name: string; fileCount: number }[] = []
     if (!onlySelected || isExclude) return out
