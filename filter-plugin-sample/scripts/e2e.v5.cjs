@@ -309,6 +309,13 @@ function preloadScript(data) {
       if (typeof p.name === 'string') {
         if (window.__renameFail) throw new Error('mock：宿主拒绝改名');
         if (e) e.name = p.name;
+        // v0.7.64：文件夹改名也走 entries.update {id,name}（宿主里文件夹也是条目）——
+        // mock 以前只改 DATA.entries，改文件夹名时既不记录也不改数据，listFolders() 重新读还是旧名
+        const f = DATA.folders.find((x) => x.id === p.id);
+        if (f) {
+          window.__folderRenamed = (window.__folderRenamed || []).concat([{ id: p.id, name: p.name }]);
+          f.name = p.name;
+        }
       }
       if (typeof p.description === 'string' && e) e.description = p.description;
       return null;
@@ -1877,40 +1884,40 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const mt1 = await topLog()
   const t1 = mt1.filter((x) => x !== '---')
   // v0.7.17：「专注此文件夹」拆成互斥的两项（仅筛选 / 专注看全部），总数 13 → 14
-  eq('文件夹右键菜单 14 项（v0.7.17 拆出「专注看全部」）', t1.length, 14)
+  eq('文件夹右键菜单 15 项（v0.7.64 加「重命名…」）', t1.length, 15)
   ok(
-    '① 文件夹本身 3 项在最上面（进入 / 资源管理器 / 复制路径）',
-    /^进入「01-品牌珠宝空间」（300 张）$/.test(t1[0]) && /在资源管理器中显示文件夹/.test(t1[1]) && /复制文件夹路径/.test(t1[2]),
-    t1.slice(0, 3).join(' | '),
+    '① 文件夹本身 4 项在最上面（进入 / 资源管理器 / 复制路径 / 重命名）',
+    /^进入「01-品牌珠宝空间」（300 张）$/.test(t1[0]) && /在资源管理器中显示文件夹/.test(t1[1]) && /复制文件夹路径/.test(t1[2]) && /^重命名「01-品牌珠宝空间」…$/.test(t1[3]),
+    t1.slice(0, 4).join(' | '),
   )
   ok(
     '② 夹内文件 4 项，文案写清作用多少张',
-    /^加入挑选单（300 张）$/.test(t1[3]) &&
-      /^加入看板…（共 2 个）$/.test(t1[4]) &&
-      /^打标签…（300 张）$/.test(t1[5]) &&
-      /^导出到下载文件夹（ZIP，300 张）$/.test(t1[6]),
-    t1.slice(3, 7).join(' | '),
+    /^加入挑选单（300 张）$/.test(t1[4]) &&
+      /^加入看板…（共 2 个）$/.test(t1[5]) &&
+      /^打标签…（300 张）$/.test(t1[6]) &&
+      /^导出到下载文件夹（ZIP，300 张）$/.test(t1[7]),
+    t1.slice(4, 8).join(' | '),
   )
   ok(
     '③ 视图级 6 项（仅筛选 / 专注看全部 / 全选文件夹 / 反选 / 全选全部文件 / 刷新）',
-    /^仅筛选此文件夹（按当前条件）$/.test(t1[7]) &&
-      /^专注此文件夹（看全部）$/.test(t1[8]) &&
-      /^全选（当前视图的 2 个文件夹）$/.test(t1[9]) &&
-      /^反选文件夹$/.test(t1[10]) &&
-      /^全选这批文件（当前视图 420 张）$/.test(t1[11]) &&
-      /^刷新/.test(t1[12]),
-    t1.slice(7, 13).join(' | '),
+    /^仅筛选此文件夹（按当前条件）$/.test(t1[8]) &&
+      /^专注此文件夹（看全部）$/.test(t1[9]) &&
+      /^全选（当前视图的 2 个文件夹）$/.test(t1[10]) &&
+      /^反选文件夹$/.test(t1[11]) &&
+      /^全选这批文件（当前视图 420 张）$/.test(t1[12]) &&
+      /^刷新/.test(t1[13]),
+    t1.slice(8, 14).join(' | '),
   )
-  ok('④ 回收站单独放最后，且写明是「这 300 张」（不是 300 个文件夹）', /^把这 300 张移入回收站$/.test(t1[13]), t1[13])
+  ok('④ 回收站单独放最后，且写明是「这 300 张」（不是 300 个文件夹）', /^把这 300 张移入回收站$/.test(t1[14]), t1[14])
   ok(
     '四段之间有三条分隔线（文件夹 / 文件 / 视图 / 危险）',
-    mt1.length === 17 && mt1[3] === '---' && mt1[8] === '---' && mt1[15] === '---',
+    mt1.length === 18 && mt1[4] === '---' && mt1[9] === '---' && mt1[16] === '---',
     JSON.stringify(mt1),
   )
   ok(
     '文件夹菜单的看板项同样是一项直开面板（不再有子项）',
-    /^加入看板…（共 2 个）$/.test(t1[4]) && !/追加到「风格迁移原图」/.test(fm1.join('|')),
-    t1.slice(3, 7).join(' | '),
+    /^加入看板…（共 2 个）$/.test(t1[5]) && !/追加到「风格迁移原图」/.test(fm1.join('|')),
+    t1.slice(4, 8).join(' | '),
   )
 
   // 15b 卡片多选：Ctrl 加减选、Shift 范围选（两种都只选、不进夹）
@@ -1938,18 +1945,23 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await cardOf('01a-细分空间').click({ button: 'right' })
   await wait(450)
   const fm2 = (await topLog()).filter((x) => x !== '---')
-  eq('多选时菜单是 14 项（v0.7.17 多一项「专注看全部」）', fm2.length, 14)
+  eq('多选时菜单是 15 项（v0.7.64 加「重命名（只改右键的这个）」）', fm2.length, 15)
   ok(
     '多选时第 1 项写明「多选时只能进当前这个」',
     /多选时只能进当前这个/.test(fm2[0]),
     fm2[0],
   )
   ok(
-    '夹内文件 4 项改成「2 个文件夹 · 420 张」',
-    /^加入挑选单（2 个文件夹 · 420 张）$/.test(fm2[3]) && /^打标签…（2 个文件夹 · 420 张）$/.test(fm2[5]),
-    fm2.slice(3, 7).join(' | '),
+    '多选时「重命名」写明只改右键的这个夹',
+    /^重命名（只改右键的这个「01a-细分空间」）…$/.test(fm2[3]),
+    fm2[3],
   )
-  ok('危险项也写清是 2 个夹的 420 张', /^把这 2 个文件夹 · 420 张移入回收站$/.test(fm2[13]), fm2[13])
+  ok(
+    '夹内文件 4 项改成「2 个文件夹 · 420 张」',
+    /^加入挑选单（2 个文件夹 · 420 张）$/.test(fm2[4]) && /^打标签…（2 个文件夹 · 420 张）$/.test(fm2[6]),
+    fm2.slice(4, 8).join(' | '),
+  )
+  ok('危险项也写清是 2 个夹的 420 张', /^把这 2 个文件夹 · 420 张移入回收站$/.test(fm2[14]), fm2[14])
 
   // 15d 以文件夹为单位「加入挑选单」
   await setPick('folder.pick.add')
@@ -10483,6 +10495,210 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
       localStorage.removeItem('__pc_store__:' + k)
     }
   })
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 72. v0.7.64：文件夹重命名（卡片右键 / 左侧树行右键 / F2 / 校验 / 宿主失败）
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 72. v0.7.64（文件夹重命名：卡片右键 / 树行右键 / F2 / 校验 / 失败留窗） ==')
+  await page.evaluate(() => {
+    for (const k of ['settings', 'picklists', 'picklist', 'saved-filter', 'saved-scope', 'recent-tags', 'folder-impressions', 'last-error']) {
+      localStorage.removeItem('__pc_store__:' + k)
+    }
+    localStorage.setItem('__pc_store__:settings', JSON.stringify({
+      scopePin: true,
+      scopePinViews: { filter: false, grid: true, viewer: false, folders: true, picks: false },
+      scopePinSide: 'left',
+      startView: 'filter',
+    }))
+  })
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  /* ★ 必须重新扫描一次：§71j 把 500 张全移到了 F2，缓存里已经没有 F1/F1A 的条目 →
+     文件夹视图只会剩 F2 一张卡（v0.7.64 第一轮 e2e 就栽在这：找不到 f1 卡片）。
+     mock 宿主每次导航给的是原始分布（F1 300 / F1A 120 / F2 80），扫描后三张卡回来。 */
+  await page.getByRole('button', { name: '扫描', exact: true }).click()
+  await page.waitForFunction(() => /扫描完成|缓存已保存|缓存保存失败/.test(document.body.innerText), null, { timeout: 20000 })
+  await wait(500)
+  await page.locator('.view-switch button', { hasText: '文件夹' }).click()
+  await page.waitForSelector('.folder-card[data-folder-id="f1"]', { timeout: 8000 })
+  await wait(500)
+  await page.evaluate(() => {
+    window.__folderRenamed = []
+    window.__menuTop = null
+    window.__menuAccel = {}
+    window.__menuPick = null
+    window.__renameFail = false
+  })
+  const renameState72 = () => page.evaluate(() => ({
+    dlg: Boolean(document.querySelector('[data-rename-dialog="1"]')),
+    value: (document.querySelector('[data-rename-input]') || {}).value ?? null,
+    err: (document.querySelector('[data-rename-err]') || {}).innerText || '',
+    renamed: (window.__folderRenamed || []).slice(),
+    toast: (document.querySelector('.toast') || {}).innerText || '',
+    cardF1: (document.querySelector('.folder-card[data-folder-id="f1"] .fc-name') || {}).innerText || '',
+    cardF2: (document.querySelector('.folder-card[data-folder-id="f2"] .fc-name') || {}).innerText || '',
+    rowF1: (document.querySelector('.folder-row-wrap[data-folder-id="f1"] .folder-name') || {}).innerText || '',
+    rowF2: (document.querySelector('.folder-row-wrap[data-folder-id="f2"] .folder-name') || {}).innerText || '',
+  }))
+
+  /* 72a 卡片右键菜单 + 点开弹框 */
+  await page.evaluate(() => { window.__menuTop = null; window.__menuAccel = {}; window.__menuPick = 'folder.rename' })
+  await page.locator('.folder-card[data-folder-id="f1"]').click({ button: 'right' })
+  await wait(900)
+  const menu72a = await page.evaluate(() => ({ top: window.__menuTop || [], accel: window.__menuAccel || {} }))
+  const st72a = await page.evaluate(() => {
+    const inp = document.querySelector('[data-rename-input]')
+    const dlg = document.querySelector('[data-rename-dialog="1"]')
+    return {
+      selStart: inp ? inp.selectionStart : -1,
+      selEnd: inp ? inp.selectionEnd : -1,
+      len: inp ? inp.value.length : -1,
+      note: dlg ? dlg.innerText : '',
+      okLabel: (document.querySelector('[data-rename-ok]') || {}).innerText || '',
+      focused: document.activeElement === inp,
+    }
+  })
+  ok(
+    '72a 文件夹卡片右键有「重命名「01-品牌珠宝空间」…」（带 F2 提示）；点它弹出小框：预填原名并全选、光标在输入框、写明硬盘文件夹会跟着改名、带 Enter/Esc 提示',
+    menu72a.top.includes('重命名「01-品牌珠宝空间」…') && Object.values(menu72a.accel).includes('F2') && st72a.len === '01-品牌珠宝空间'.length && st72a.selStart === 0 && st72a.selEnd === st72a.len && st72a.focused && /硬盘上的文件夹会跟着改名/.test(st72a.note) && /Enter/.test(st72a.note) && /Esc/.test(st72a.note),
+    JSON.stringify({ top: menu72a.top.slice(0, 5), accel: menu72a.accel, st: { ...st72a, note: st72a.note.slice(0, 80) } }),
+  )
+
+  /* 72b 输入新名回车提交（首尾空格被裁掉） */
+  await page.locator('[data-rename-input]').fill('  01-品牌珠宝空间-改名  ')
+  await page.keyboard.press('Enter')
+  await wait(900)
+  const st72b = await renameState72()
+  ok(
+    '72b 输入新名回车提交：写库 1 次（id=f1、name 裁掉首尾空格）、弹框关闭、提示「已重命名为…」、卡片与左侧树行同步改名',
+    st72b.dlg === false && st72b.renamed.length === 1 && st72b.renamed[0].id === 'f1' && st72b.renamed[0].name === '01-品牌珠宝空间-改名' && /已重命名为「01-品牌珠宝空间-改名」/.test(st72b.toast) && st72b.cardF1 === '01-品牌珠宝空间-改名' && st72b.rowF1 === '01-品牌珠宝空间-改名',
+    JSON.stringify(st72b),
+  )
+
+  /* 72c 选中 1 个夹按 F2 打开；Esc 关掉不写库 */
+  await page.locator('.folder-card[data-folder-id="f2"]').click()
+  await wait(250)
+  await page.keyboard.press('F2')
+  await wait(500)
+  const st72c1 = await renameState72()
+  await page.keyboard.press('Escape')
+  await wait(350)
+  const st72c2 = await renameState72()
+  ok(
+    '72c 选中 1 个文件夹卡片按 F2 打开改名框（预填 02-同业珠宝空间）；Esc 关掉不写库、名字不变',
+    st72c1.dlg === true && st72c1.value === '02-同业珠宝空间' && st72c2.dlg === false && st72c2.renamed.length === 1 && st72c2.cardF2 === '02-同业珠宝空间',
+    JSON.stringify({ a: st72c1, b: st72c2 }),
+  )
+
+  /* 72d 空名 / 纯空格 */
+  await page.keyboard.press('F2')
+  await wait(450)
+  await page.locator('[data-rename-input]').fill('')
+  await page.keyboard.press('Enter')
+  await wait(300)
+  const err72d1 = (await renameState72()).err
+  await page.locator('[data-rename-input]').fill('   ')
+  await page.keyboard.press('Enter')
+  await wait(300)
+  const st72d = await renameState72()
+  ok(
+    '72d 空名 / 纯空格：拦在弹框里（红字「名字不能为空」），不写库、弹框不关',
+    /名字不能为空/.test(err72d1) && /名字不能为空/.test(st72d.err) && st72d.dlg === true && st72d.renamed.length === 1,
+    JSON.stringify({ err1: err72d1, err2: st72d.err, renamed: st72d.renamed.length }),
+  )
+
+  /* 72e 非法字符 */
+  await page.locator('[data-rename-input]').fill('a/b')
+  await page.keyboard.press('Enter')
+  await wait(300)
+  const st72e = await renameState72()
+  ok(
+    '72e 含 / 的名字：拦在弹框里（提示不能包含 \\ / : * ? " < > |、宿主会悄悄换成下划线），不写库',
+    /不能包含/.test(st72e.err) && /宿主会悄悄换成下划线/.test(st72e.err) && st72e.dlg === true && st72e.renamed.length === 1,
+    JSON.stringify({ err: st72e.err, renamed: st72e.renamed.length }),
+  )
+
+  /* 72f 同级重名 */
+  await page.locator('[data-rename-input]').fill('01-品牌珠宝空间-改名')
+  await page.keyboard.press('Enter')
+  await wait(300)
+  const st72f = await renameState72()
+  ok(
+    '72f 同级已有同名文件夹：拦在弹框里（提示同名 + 换名字），不写库',
+    /同级已有同名文件夹「01-品牌珠宝空间-改名」/.test(st72f.err) && st72f.dlg === true && st72f.renamed.length === 1,
+    JSON.stringify({ err: st72f.err, renamed: st72f.renamed.length }),
+  )
+
+  /* 72g 名字没变 → 直接关框不写库 */
+  await page.locator('[data-rename-input]').fill('  02-同业珠宝空间  ')
+  await page.keyboard.press('Enter')
+  await wait(350)
+  const st72g = await renameState72()
+  ok(
+    '72g 名字没变（只差首尾空格）：直接关框，不写库',
+    st72g.dlg === false && st72g.renamed.length === 1 && st72g.cardF2 === '02-同业珠宝空间',
+    JSON.stringify(st72g),
+  )
+
+  /* 72h 宿主拒绝：留在弹框里显示原因，本地名字不变 */
+  await page.keyboard.press('F2')
+  await wait(450)
+  await page.evaluate(() => { window.__renameFail = true })
+  await page.locator('[data-rename-input]').fill('02-拒绝测试')
+  await page.keyboard.press('Enter')
+  await wait(800)
+  const st72h = await renameState72()
+  await page.evaluate(() => { window.__renameFail = false })
+  ok(
+    '72h 宿主拒绝改名：弹框不关，红字写「宿主没改成：…」，本地名字不变',
+    st72h.dlg === true && /宿主没改成/.test(st72h.err) && st72h.renamed.length === 1 && st72h.cardF2 === '02-同业珠宝空间',
+    JSON.stringify(st72h),
+  )
+  await page.keyboard.press('Escape')
+  await wait(300)
+
+  /* 72i 左侧树行右键 → 重命名（点按钮提交，验证树行与卡片同步） */
+  await page.evaluate(() => { window.__menuTop = null; window.__menuPick = 'row.rename' })
+  await page.locator('.folder-row-wrap[data-folder-id="f2"]').first().click({ button: 'right' })
+  await wait(900)
+  const m72i = await page.evaluate(() => window.__menuTop || [])
+  const st72i1 = await renameState72()
+  await page.locator('[data-rename-input]').fill('  02-同业珠宝空间-树改  ')
+  await page.locator('[data-rename-ok]').click()
+  await wait(900)
+  const st72i2 = await renameState72()
+  ok(
+    '72i 左侧树行右键有「重命名「02-同业珠宝空间」…」与「粘贴（没有剪切的文件）」；点重命名弹框 → 改完树行与卡片同步、首尾空格被裁掉',
+    m72i.includes('重命名「02-同业珠宝空间」…') && m72i.includes('粘贴（没有剪切的文件）') && st72i1.dlg === true && st72i2.dlg === false && st72i2.renamed.length === 2 && st72i2.renamed[1].id === 'f2' && st72i2.renamed[1].name === '02-同业珠宝空间-树改' && st72i2.rowF2 === '02-同业珠宝空间-树改' && st72i2.cardF2 === '02-同业珠宝空间-树改',
+    JSON.stringify({ m72i, a: st72i1, b: st72i2 }),
+  )
+
+  /* 72j 库根行没有重命名 */
+  await page.evaluate(() => { window.__menuTop = null; window.__menuPick = null })
+  await page.locator('.folder-row-wrap[data-root-row="1"]').first().click({ button: 'right' })
+  await wait(800)
+  const m72j = await page.evaluate(() => window.__menuTop || [])
+  ok(
+    '72j 库根行右键菜单没有「重命名」（只留粘贴一项，没剪切时置灰）',
+    m72j.length > 0 && !m72j.some((t) => /重命名/.test(t)) && m72j.some((t) => /^粘贴（没有剪切的文件）$/.test(t)),
+    JSON.stringify(m72j),
+  )
+
+  /* 72k 多选时右键：文案写明只改右键的这个 */
+  await page.locator('.folder-card[data-folder-id="f1"]').click()
+  await wait(200)
+  await page.locator('.folder-card[data-folder-id="f2"]').click({ modifiers: ['Control'] })
+  await wait(250)
+  await page.evaluate(() => { window.__menuTop = null; window.__menuPick = null })
+  await page.locator('.folder-card[data-folder-id="f2"]').click({ button: 'right' })
+  await wait(800)
+  const m72k = await page.evaluate(() => window.__menuTop || [])
+  ok(
+    '72k 多选文件夹时右键：菜单写「重命名（只改右键的这个「02-同业珠宝空间-树改」）…」',
+    m72k.some((t) => /^重命名（只改右键的这个「02-同业珠宝空间-树改」）…$/.test(t)),
+    JSON.stringify(m72k.slice(0, 6)),
+  )
 
   console.log('\n== 13. 控制台错误 ==')
 

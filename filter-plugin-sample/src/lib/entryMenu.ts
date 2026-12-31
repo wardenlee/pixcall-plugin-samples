@@ -398,6 +398,8 @@ export interface FolderMenuCtx {
   cutCount?: number
   /** v0.7.63：这张卡能不能当粘贴目标（库根散图卡也能 → 根夹） */
   canPaste?: boolean
+  /** v0.7.64：这张卡是不是「库根」本身 —— 库根禁止改名（禁用「重命名」） */
+  isRoot?: boolean
 }
 
 /**
@@ -424,6 +426,14 @@ export function buildFolderMenu(ctx: FolderMenuCtx): MenuSpec[] {
     },
     { id: 'folder.reveal', label: many ? '在资源管理器中显示（当前右键的这个）' : '在资源管理器中显示文件夹', enabled: ctx.hasId },
     { id: 'folder.copyPath', label: many ? `复制这 ${ctx.folderCount} 个文件夹的路径` : '复制文件夹路径', enabled: ctx.hasId },
+    /* v0.7.64：重命名文件夹。只改**右键点中的这一个**（多选时也是 —— 批量改名不做自动编号）；
+       永远不出现「库根」（调用方对根夹传 hasId=false 或直接过滤） */
+    {
+      id: 'folder.rename',
+      label: many ? `重命名（只改右键的这个「${ctx.name}」）…` : `重命名「${ctx.name}」…`,
+      enabled: ctx.hasId && !ctx.isRoot,
+      ...(many ? {} : { accelerator: 'F2' }),
+    },
     /* v0.7.63：把剪切的文件移动到这个文件夹（多选文件夹时只作用于右键的那个） */
     ...((ctx.cutCount ?? 0) > 0
       ? [

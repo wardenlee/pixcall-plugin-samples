@@ -135,6 +135,26 @@ export async function saveDescription(id: string, description: string): Promise<
 }
 
 /**
+ * v0.7.64：重命名文件夹。
+ *
+ * 宿主 SDK 的 `folders` 命名空间**没有 update/rename**（只有 list/getAll/getByPath/create/setCover），
+ * 但内置「重命名」插件（2026-12-31 读其 bundle 查实）改文件夹名走的就是 `entries.updateName(id, name)`
+ * = `library.entries.update {id, name}` —— 文件夹在宿主里也是条目（`isFolder:true`）。
+ * 真机探针（update_entry {id,name}）确认：200 返回、硬盘目录 ~200-500ms 跟着改名。
+ * 与 renameEntry 一样走 `update()`（它带错误检查），不用 `updateName()`（返回 error 时静默）。
+ */
+export async function renameFolder(id: string, name: string): Promise<WriteResult> {
+  const nm = name.trim()
+  if (!nm) return { ok: false, reason: '名字不能为空' }
+  try {
+    await pixcall.entries.update({ id, name: nm })
+    return OK
+  } catch (e) {
+    return fail(e)
+  }
+}
+
+/**
  * 把标签整体设成 tagIds（`entries.update` 的 tags 是替换语义）。
  * 空数组是合法输入（= 这张图不要任何标签），宿主会收到 `{tags:[]}`。
  */

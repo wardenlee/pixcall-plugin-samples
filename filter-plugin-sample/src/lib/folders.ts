@@ -325,3 +325,28 @@ export function filterFlatFolders(flat: FlatFolder[], query: string): FlatFolder
   })
   return flat.filter((_, i) => keep.has(i))
 }
+
+/* ══════════════ v0.7.64：文件夹改名（名字校验） ══════════════
+ *
+ * 2026-12-31 真机探针（宿主内部 RPC update_entry {id,name}）查实：
+ *   · 宿主对非法名字**不报错**，而是悄悄改成别的 —— 空名/纯空格 → 「Untitled Entry」；
+ *     `a/b`、`a:b` → `a_b`（非法字符换成下划线）；首尾空格被裁掉；同级重名 → 硬盘上自动加 `-(1)`。
+ *   · 改名后硬盘上的文件夹目录 200~500ms 内跟着改名（真文件夹，不是虚拟分类）。
+ * 所以插件这边必须**先自己拦**：不然用户打了带 `/` 的名字，界面显示成功、看到的却是 `a_b`，
+ * 会以为插件没改成。
+ */
+
+/** 文件夹名的绝对规则（不含「与原名相同」与重名判断）：返回 '' = 可以；否则给用户看的原因 */
+export function folderNameIssue(raw: string, siblings: string[] = []): string {
+  const nm = raw.trim()
+  if (!nm) return '名字不能为空'
+  if (/[\\/:*?"<>|]/.test(nm)) return '文件夹名不能包含 \\ / : * ? " < > | 这些字符（宿主会悄悄换成下划线）'
+  // 控制字符（含换行、制表符）
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(nm)) return '文件夹名不能包含换行或控制字符'
+  if (nm === '.' || nm === '..') return '这个名字不能用'
+  // Windows 文件名不区分大小写：同级已有「abc」时再改「ABC」硬盘上会撞名
+  const dup = siblings.find((s) => s.toLowerCase() === nm.toLowerCase())
+  if (dup) return `同级已有同名文件夹「${dup}」—— 换一个名字`
+  return ''
+}

@@ -68,7 +68,7 @@ import { formatTagClipboard, parseTagClipboard } from './lib/tagClipboard'
 import { FilterList } from './components/FilterList'
 import { FolderView, type FolderSelectHandler } from './components/FolderView'
 import { PickList } from './components/PickList'
-import { BoardDialog, TagDialog, TagHygieneDialog, type HygieneResult } from './components/Dialogs'
+import { BoardDialog, FolderRenameDialog, TagDialog, TagHygieneDialog, type HygieneResult } from './components/Dialogs'
 import { CapProbe } from './components/CapProbe'
 import { ScopeControl } from './components/ScopeControl'
 import { SettingsPanel } from './components/SettingsPanel'
@@ -93,6 +93,7 @@ import {
 import {
   readEntryDetail,
   renameEntry,
+  renameFolder,
   saveDescription,
   setEntryTags,
   type EntryDetail,
@@ -323,6 +324,10 @@ export default function App() {
   const [pickerOpen, setPickerOpen] = useState<string[] | null>(null)
   const [toast, setToast] = useState('')
   const [diagOpen, setDiagOpen] = useState(false)
+  /* v0.7.64：文件夹重命名弹框（null = 没开）。name = 打开时的原名（也是「没改动就关」的比对基准） */
+  const [folderRename, setFolderRename] = useState<{ id: string; name: string } | null>(null)
+  const [folderRenameErr, setFolderRenameErr] = useState('')
+  const [folderRenameBusy, setFolderRenameBusy] = useState(false)
 
   /* ── v0.5.0：挑选单 / 打标签 / 看板 / 能力探针 ── */
   /* v0.7.39：一个挑选单 → 多个挑选单 + 自定义名称（见 lib/pickLists.ts）；picks 恒等于「当前挑选单」的 ids */
@@ -1339,21 +1344,85 @@ export default function App() {
     await pasteCutTo(t.id)
   }, [resolvePasteTarget, pasteCutTo, notify])
 
+  /* ══════════════ v0.7.64：重命名文件夹 ══════════════ */
+
+  /** 打开改名弹框（卡片右键 / 树行右键 / F2 共用）。库根不允许改，找不到的夹提示一句 */
+  const openFolderRename = useCallback(
+    (id: string) => {
+      if (!id) return
+      if (rootFolderId && id === rootFolderId) {
+        notify('「库根」是库的根文件夹，不能改名')
+        return
+      }
+      const f = folders.find((x) => x.id === id)
+      if (!f) {
+        notify('找不到这个文件夹（可能刚被删掉了）')
+        return
+      }
+      setFolderRenameErr('')
+      setFolderRenameBusy(false)
+      setFolderRename({ id: f.id, name: f.name })
+    },
+    [folders, rootFolderId, notify],
+  )
+
+  /** 改名弹框里点的「重命名」：写库 → 成功先改本地、再向宿主重读文件夹列表；失败留在弹框里给原因 */
+  const submitFolderRename = useCallback(
+    async (name: string) => {
+      const target = folderRename
+      if (!target) return
+      setFolderRenameBusy(true)
+      setFolderRenameErr('')
+      const res = await renameFolder(target.id, name)
+      if (!res.ok) {
+        setFolderRenameBusy(false)
+        setFolderRenameErr(`宿主没改成：${res.reason}`)
+        return
+      }
+      // 先改本地（左树 / 卡片 / 范围胶囊立刻跟着变），再向宿主重读一次拿真值（含 fileCount）
+      setFolders((prev) => prev.map((x) => (x.id === target.id ? { ...x, name } : x)))
+      try {
+        const list = await listFolders()
+        if (list.length > 0) setFolders(list)
+      } catch {
+        /* 重读失败没关系：本地已经改好，下次扫描/重开会拿到真值 */
+      }
+      setFolderRenameBusy(false)
+      setFolderRename(null)
+      notify(`已重命名为「${name}」`)
+    },
+    [folderRename, notify],
+  )
+
+  /** 弹框里「同级已有同名」校验用的兄弟名字（不含自己） */
+  const folderRenameSiblings = useMemo(() => {
+    if (!folderRename) return []
+    const cur = folders.find((x) => x.id === folderRename.id)
+    const pid = cur?.parentId ?? ''
+    return folders.filter((x) => x.id !== folderRename.id && x.parentId === pid).map((x) => x.name)
+  }, [folderRename, folders])
+
   /** v0.7.63：左侧范围面板的文件夹行右键 → 粘贴（移动）到该文件夹 */
   const onScopeRowMenu = useCallback(
     async (ev: ReactMouseEvent, id: string, name: string) => {
       void ev
       const n = cutIdsRef.current.length
+      const isRootRow = Boolean(id && rootFolderId && id === rootFolderId)
       const pick = await showMenu([
+        /* v0.7.64：重命名（库根行没有这一项） */
+        ...(id && !isRootRow
+          ? [{ id: 'row.rename', label: `重命名「${name}」…`, accelerator: 'F2' } as { id: string; label: string; accelerator?: string }]
+          : []),
         {
           id: 'row.paste',
           label: n > 0 ? `粘贴（移动 ${n} 张）到「${name}」` : '粘贴（没有剪切的文件）',
           enabled: n > 0 && Boolean(id),
         },
       ])
-      if (pick === 'row.paste') await pasteCutTo(id)
+      if (pick === 'row.rename') openFolderRename(id)
+      else if (pick === 'row.paste') await pasteCutTo(id)
     },
-    [pasteCutTo],
+    [pasteCutTo, openFolderRename, rootFolderId],
   )
 
   /** 图片卡开始拖拽（ImageGrid 的 onDragStart 回调）：记下这次要拖的条目 id */
@@ -3013,6 +3082,8 @@ export default function App() {
           // v0.7.63：剪贴板里有剪切的文件 → 出现「粘贴到此文件夹」（库根散图卡 → 根夹）
           cutCount: cutIdsRef.current.length,
           canPaste: Boolean(b.id || rootFolderId),
+          // v0.7.64：库根禁止改名
+          isRoot: Boolean(b.id && rootFolderId && b.id === rootFolderId),
         }),
       )
       if (!pick) return
@@ -3021,6 +3092,10 @@ export default function App() {
         /* ① 文件夹本身 */
         if (pick === 'folder.enter') {
           enterFolder(b.id)
+          return
+        }
+        if (pick === 'folder.rename') {
+          openFolderRename(b.id)
           return
         }
         if (pick === 'folder.paste') {
@@ -3145,6 +3220,8 @@ export default function App() {
       // v0.7.63：右键「粘贴到此文件夹」
       pasteCutTo,
       rootFolderId,
+      // v0.7.64：右键「重命名…」
+      openFolderRename,
     ],
   )
 
@@ -3328,6 +3405,15 @@ export default function App() {
       const el = e.target as HTMLElement | null
       const tag = el?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || el?.isContentEditable) return
+      /* v0.7.64：改名弹框开着 → 其余快捷键一律不接；但 Esc 要能关（焦点不在输入框时，如点过按钮/宿主失败后） */
+      if (folderRename) {
+        if (e.key === 'Escape' && !folderRenameBusy) {
+          e.preventDefault()
+          setFolderRename(null)
+          setFolderRenameErr('')
+        }
+        return
+      }
       if (pickerOpen || compareOpen || tagTarget || boardTarget || probeOpen) return
       const key = e.key.toLowerCase()
       /* v0.7.14：`/` 把光标送进「批量标签」搜索框（只有筛选页有这个框）。
@@ -3341,6 +3427,15 @@ export default function App() {
           box.select()
           return
         }
+      }
+      /* v0.7.64：F2 = 重命名文件夹（只在文件夹主视图、恰好选中 1 个文件夹卡片、没开看图时）。
+         图片的 F2 不接（看图右侧「文件信息」里就能改名；宿主自带的批量重命名也占 F2，不去抢它）。 */
+      if (key === 'f2' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        if (view === 'folders' && folderId === null && viewerIdx === null && folderSel.length === 1) {
+          e.preventDefault()
+          openFolderRename(folderSel[0])
+        }
+        return
       }
       /* ══ v0.7.20：菜单上那些 accelerator **只是"画给你看"** ══
          宿主只负责把 Enter / Ctrl+Enter 之类画在菜单右侧，既不注册也不触发（v0.7.15 给 M 加键时
@@ -3671,6 +3766,8 @@ export default function App() {
     copyEntriesToClipboard,
     cutEntries,
     pasteCutAuto,
+    // v0.7.64：F2 重命名文件夹
+    openFolderRename,
   ])
 
   /* ══════════════ 渲染 ══════════════ */
@@ -3810,6 +3907,7 @@ export default function App() {
     !probeOpen &&
     !settingsOpen &&
     !hygieneOpen &&
+    !folderRename &&
     !diagOpen
 
   return (
@@ -4663,6 +4761,22 @@ export default function App() {
           onRun={() => void doProbe(false)}
           onRunWrite={() => void doProbe(true)}
           onClose={() => setProbeOpen(false)}
+        />
+      )}
+
+      {/* v0.7.64：重命名文件夹（卡片右键 / 左侧树行右键 / F2） */}
+      {folderRename !== null && (
+        <FolderRenameDialog
+          currentName={folderRename.name}
+          siblings={folderRenameSiblings}
+          busy={folderRenameBusy}
+          error={folderRenameErr}
+          onSubmit={(nm) => void submitFolderRename(nm)}
+          onCancel={() => {
+            if (folderRenameBusy) return
+            setFolderRename(null)
+            setFolderRenameErr('')
+          }}
         />
       )}
 

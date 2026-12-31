@@ -19,6 +19,7 @@ import type { BoardOption, TagBumpRef, TagPlan } from '../lib/caps'
 import { normalizeTagName, type HygieneAction } from '../lib/tags'
 import { sortBucketTags, sortBuckets, type SortChip, type TagSortPreset } from '../lib/tagSort'
 import type { RecentTagHit } from '../lib/recentTags'
+import { folderNameIssue } from '../lib/folders'
 
 /* ══════════════ 打标签 ══════════════ */
 
@@ -1030,6 +1031,139 @@ export function BoardDialog({
               ＋ 新建看板…
             </button>
           )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/* ══════════════ 重命名文件夹（v0.7.64） ══════════════
+ *
+ * 入口：文件夹卡片右键 / 左侧文件夹行右键 / 文件夹主视图选中 1 个夹按 F2。
+ * 为什么是弹框而不是卡片上就地编辑：卡片布局很紧（封皮 + 名字 + 张数 + 勾），
+ * 就地改字会把卡片撑开抖动；统一弹个小框还能显示校验原因、把回车/Esc 说清楚。
+ *
+ * 校验放在弹框内（folderNameIssue）：
+ *   宿主对非法名不报错，而是悄悄处理后落盘 —— 空名变「Untitled Entry」、`a/b` 变 `a_b`、
+ *   同级重名变 `xxx-(1)`。这里先拦下来把原因写给用户，免得"看起来成功其实换了名字"。
+ */
+export function FolderRenameDialog({
+  currentName,
+  siblings,
+  busy,
+  error,
+  onSubmit,
+  onCancel,
+}: {
+  currentName: string
+  /** 同级其它文件夹的名字（不含自己；重名校验用，Windows 不区分大小写） */
+  siblings: string[]
+  busy: boolean
+  /** App 写库失败时的原因（宿主原文，弹框里红字显示，不关窗） */
+  error: string
+  onSubmit: (name: string) => void
+  onCancel: () => void
+}) {
+  const [value, setValue] = useState(currentName)
+  const [localErr, setLocalErr] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.focus()
+    // 预填原名并全选：直接打字就替换，想微调就按方向键/End
+    el.select()
+  }, [])
+  /* 保存时输入框会 disabled（丢焦点）→ 宿主失败后焦点掉到 body，Esc 与继续打字都不灵。
+     所以失败原因一到就把焦点收回输入框（不重选，方便直接改）；弹框外层另有全局 Esc 兜底。 */
+  useEffect(() => {
+    if (busy || !error) return
+    const el = inputRef.current
+    if (el) el.focus()
+  }, [busy, error])
+  const msg = localErr || error
+  const submit = () => {
+    if (busy) return
+    const nm = value.trim()
+    const issue = folderNameIssue(nm, siblings)
+    if (issue) {
+      setLocalErr(issue)
+      return
+    }
+    if (nm === currentName) {
+      onCancel()
+      return
+    }
+    setLocalErr('')
+    onSubmit(nm)
+  }
+  return (
+    <div className="diag-mask" onClick={() => (busy ? undefined : onCancel())}>
+      <div
+        className="diag dialog rename-dlg"
+        role="dialog"
+        aria-label="重命名文件夹"
+        data-rename-dialog="1"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            if (!busy) onCancel()
+          }
+        }}
+      >
+        <div className="diag-head">
+          <span>重命名文件夹</span>
+          <span className="rename-old" title={currentName}>
+            {currentName}
+          </span>
+        </div>
+        <div className="rename-body">
+          <input
+            ref={inputRef}
+            className="input rename-input"
+            data-rename-input="1"
+            value={value}
+            disabled={busy}
+            placeholder="新的文件夹名"
+            onChange={(e) => {
+              setValue(e.target.value)
+              if (localErr) setLocalErr('')
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                submit()
+              } else if (e.key === 'Escape') {
+                e.preventDefault()
+                e.stopPropagation()
+                if (!busy) onCancel()
+              }
+              e.stopPropagation()
+            }}
+          />
+          <div className="dlg-note">
+            只改库里这个文件夹的名字 —— 它在硬盘上的文件夹会跟着改名，里面的图片内容和文件名都不动。
+          </div>
+          {msg && (
+            <div className="dlg-note warn rename-err" data-rename-err="1">
+              {msg}
+            </div>
+          )}
+        </div>
+        <div className="diag-foot rename-foot">
+          <span className="rename-hint">
+            <kbd>Enter</kbd> 确认 · <kbd>Esc</kbd> 取消
+          </span>
+          <span className="rename-actions">
+            <button type="button" className="btn" onClick={onCancel} disabled={busy}>
+              取消
+            </button>
+            <button type="button" className="btn-primary" data-rename-ok="1" onClick={submit} disabled={busy}>
+              {busy ? '保存中…' : '重命名'}
+            </button>
+          </span>
         </div>
       </div>
     </div>
