@@ -11975,17 +11975,28 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
   const wrap79 = (id) => page.locator(`.folder-row-wrap[data-folder-id="${id}"]`).first()
   const deepBtn79 = (id) => wrap79(id).locator('[data-expand-deep="1"]')
-  const rowInfo79 = () => page.evaluate(() =>
-    Object.fromEntries([...document.querySelectorAll('.folder-row-wrap[data-folder-id]')].map((w) => {
+  const rowInfo79 = () => page.evaluate(() => {
+    /* v0.7.75：展开态（is-open）svg 顺时针转 90°→ 双三角朝下；用矩阵判方向（a≈0、b>0.99、c<-0.99） */
+    const isDown = (el) => {
+      if (!el) return null
+      const t = getComputedStyle(el).transform
+      if (!t || t === 'none') return false
+      const m = t.match(/matrix\(([^)]+)\)/)
+      if (!m) return false
+      const v = m[1].split(',').map(Number)
+      return Math.abs(v[0]) < 0.01 && v[1] > 0.99 && v[2] < -0.99
+    }
+    return Object.fromEntries([...document.querySelectorAll('.folder-row-wrap[data-folder-id]')].map((w) => {
       const d = w.querySelector('[data-expand-deep="1"]')
       return [w.getAttribute('data-folder-id'), {
         pad: Math.round(parseFloat(getComputedStyle(w).paddingLeft) || 0),
         deep: d ? d.getAttribute('data-deep-state') : null,
         open: d ? d.classList.contains('is-open') : null,
         title: d ? d.getAttribute('title') : null,
+        down: d ? isDown(d.querySelector('svg')) : null,
       }]
-    })),
-  )
+    }))
+  })
   const exp79 = async () => {
     const s = JSON.parse((await page.evaluate(() => window.__readKey('settings'))) || '{}')
     return (Array.isArray(s.scopeExpandedFolders) ? [...s.scopeExpandedFolders] : []).sort()
@@ -12011,7 +12022,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   /* 79b 位置宽度不变：同层 f1（有图标）与 f2（无图标）的三角 / 勾选框 / 文件夹名坐标一致；
      v0.7.73 起图标放大到 22×16（按钮 22×26，宽 ≥20、高不缩），f1（depth=1）右缘贴三角左缘、左半借列表 8px 内边距 */
   const geo79 = await page.evaluate(() => {
-    const R = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x * 10) / 10, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 } }
+    const R = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x * 10) / 10, y: Math.round(r.y * 10) / 10, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 } }
     const pick = (id) => {
       const w = document.querySelector(`.folder-row-wrap[data-folder-id="${id}"]`)
       const d = w.querySelector('[data-expand-deep="1"]')
@@ -12025,16 +12036,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     }
     return { f1: pick('f1'), f2: pick('f2') }
   })
+  const svgMidMinusCaretMid79 = geo79.f1.svg ? (geo79.f1.svg.y + geo79.f1.svg.h / 2) - (geo79.f1.caret.y + geo79.f1.caret.h / 2) : -99
   ok(
-    '79b 不动现有布局：f1 与 f2 的三角 / 勾选框 / 文件夹名 x 坐标一致、三角宽仍 24；按钮热区仍 22×26；双三角图标按比例缩到 11×8（= 右侧实心 ▸ 墨高 7px）、两条空心描边 path、靠右贴三角（缝 ≤3px）',
+    '79b 不动现有布局：f1 与 f2 的三角 / 勾选框 / 文件夹名 x 坐标一致、三角宽仍 24；按钮热区仍 22×26；双三角图标按比例缩到 11×8（= 墨高 7px）、两条空心描边 path、靠右贴三角（缝 ≤3px）；图标中线比三角按钮几何中心低 1px（对齐实心 ▸ 墨迹中线，v0.7.75）',
     Boolean(geo79.f1.deep) && near79(geo79.f1.caret.x, geo79.f2.caret.x) && near79(geo79.f1.cb.x, geo79.f2.cb.x) &&
       near79(geo79.f1.name.x, geo79.f2.name.x) && near79(geo79.f1.caret.w, 24, 1) && near79(geo79.f2.caret.w, 24, 1) &&
       near79(geo79.f1.deep.w, 22, 1) && near79(geo79.f1.deep.h, 26, 1) &&
       near79(geo79.f1.deep.x, geo79.f1.wrap.x - 8, 1) && near79(geo79.f1.deep.x + geo79.f1.deep.w, geo79.f1.caret.x, 1) &&
       Boolean(geo79.f1.svg) && near79(geo79.f1.svg.w, 11, 1) && near79(geo79.f1.svg.h, 8, 1) &&
       geo79.f1.svg.x + geo79.f1.svg.w <= geo79.f1.caret.x + 0.6 && geo79.f1.svg.x + geo79.f1.svg.w >= geo79.f1.caret.x - 3 &&
+      near79(svgMidMinusCaretMid79, 1, 0.6) &&
       geo79.f1.paths === 2 && geo79.f1.filled.every((f) => f === 'none'),
-    JSON.stringify(geo79),
+    JSON.stringify({ geo79, svgMidMinusCaretMid79 }),
   )
 
   /* 79c 点 f1 的图标 → 一次展开到最底层：f1a / f1b / f1c 全部出现，逐层缩进 14px */
@@ -12045,9 +12058,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const after79c = await rowInfo79()
   const exp79c = await exp79()
   ok(
-    '79c 点 f1 图标 → 一次展开到底：f1a(缩进 28) / f1b(42) / f1c(56) 行全出现；f1、f1a 图标切到 open（title=折叠这一支）、f1b/f1c 无图标；展开集落盘含 f1/f1a/f1b（不含叶子 f1c）',
+    '79c 点 f1 图标 → 一次展开到底：f1a(缩进 28) / f1b(42) / f1c(56) 行全出现；f1、f1a 图标切到 open（title=折叠这一支、svg 顺时针 90° 朝下，v0.7.75）、f1b/f1c 无图标；展开集落盘含 f1/f1a/f1b（不含叶子 f1c）',
     ['f1a', 'f1b', 'f1c'].every((id) => Boolean(after79c[id])) && after79c.f1a.pad === 28 && after79c.f1b.pad === 42 && after79c.f1c.pad === 56 &&
       after79c.f1.deep === 'open' && after79c.f1.open === true && after79c.f1a.deep === 'open' && after79c.f1a.open === true &&
+      after79c.f1.down === true && after79c.f1a.down === true &&
       after79c.f1b.deep === null && after79c.f1c.deep === null &&
       after79c.f1.title === '折叠这一支（回到展开前的状态）' &&
       ['f1', 'f1a', 'f1b'].every((id) => exp79c.includes(id)) && !exp79c.includes('f1c'),
@@ -12060,8 +12074,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const after79d = await rowInfo79()
   const exp79d = await exp79()
   ok(
-    '79d 再点同一图标 → 折回展开前状态：f1a/f1b/f1c 行消失、f1 图标回 closed（title=展开到最底层）、展开集收回 f1/f1a/f1b',
+    '79d 再点同一图标 → 折回展开前状态：f1a/f1b/f1c 行消失、f1 图标回 closed（title=展开到最底层、svg 回正朝右）、展开集收回 f1/f1a/f1b',
     JSON.stringify(Object.keys(after79d)) === JSON.stringify(['1', 'f1', 'f2']) && after79d.f1.deep === 'closed' && after79d.f1.open === false &&
+      after79d.f1.down === false &&
       after79d.f1.title === '展开到最底层（含所有下级文件夹）' &&
       ['f1', 'f1a', 'f1b'].every((id) => !exp79d.includes(id)),
     JSON.stringify({ after79d, exp79d }),
