@@ -1,7 +1,7 @@
 {
   "name": "pixcall-filter",
   "private": true,
-  "version": "0.7.75",
+  "version": "0.7.76",
   "license": "MIT",
   "type": "module",
   "scripts": {

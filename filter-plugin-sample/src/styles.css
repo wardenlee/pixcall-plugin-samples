@@ -4641,6 +4641,7 @@ body.is-marquee .toolbar {
   min-height: 0;
 }
 .grid-rail {
+  /* v0.7.73 加；v0.7.76 改版：深浅紫双色圆点 + 半透明白色胶囊底板（透明度由设置 --rail-plate-a 控制，0 = 不显示底板） */
   position: absolute;
   right: 18px;
   top: 50%;
@@ -4649,20 +4650,20 @@ body.is-marquee .toolbar {
   flex-direction: column;
   align-items: center;
   gap: 6px;
+  padding: 7px 5px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, var(--rail-plate-a, 0.8));
+  box-shadow: 0 1px 4px rgba(0, 0, 0, calc(var(--rail-plate-a, 0.8) * 0.28));
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
   z-index: 40;
-  opacity: 0.55;
-  transition: opacity 0.15s ease;
   touch-action: none;
   user-select: none;
-}
-.grid-rail:hover {
-  opacity: 1;
 }
 .grid-rail-line {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
+  width: 20px;
   height: 14px;
   padding: 0;
   margin: 0;
@@ -4670,18 +4671,20 @@ body.is-marquee .toolbar {
   background: transparent;
   cursor: pointer;
 }
-.grid-rail-bar {
+.grid-rail-dot {
   display: block;
-  width: 28px;
-  height: 3px;
-  border-radius: 2px;
-  background: rgba(0, 0, 0, 0.22);
-  transition: background-color 0.12s ease;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #b7adfa;
+  transition: background-color 0.12s ease, width 0.12s ease, height 0.12s ease;
 }
-.grid-rail-line:hover .grid-rail-bar {
-  background: rgba(0, 0, 0, 0.45);
+.grid-rail-line:hover .grid-rail-dot {
+  background: #8a7cf8;
 }
-.grid-rail-line.is-active .grid-rail-bar,
-.grid-rail-line.is-active:hover .grid-rail-bar {
+.grid-rail-line.is-active .grid-rail-dot,
+.grid-rail-line.is-active:hover .grid-rail-dot {
+  width: 10px;
+  height: 10px;
   background: #6e5df6;
 }

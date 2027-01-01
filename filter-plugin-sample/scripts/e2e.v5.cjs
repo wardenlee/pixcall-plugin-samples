@@ -12422,20 +12422,28 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
       return { x: Math.round(r.x * 10) / 10, y: Math.round(r.y * 10) / 10, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10, right: Math.round(r.right * 10) / 10, bottom: Math.round(r.bottom * 10) / 10 }
     }
     const lines = rail ? [...rail.querySelectorAll('.grid-rail-line')] : []
-    const bars = rail ? [...rail.querySelectorAll('.grid-rail-bar')] : []
+    const dots = rail ? [...rail.querySelectorAll('.grid-rail-dot')] : []
+    const rcs = rail ? getComputedStyle(rail) : null
     return {
       has: Boolean(rail),
       n: rail ? Number(rail.getAttribute('data-rail-count')) : 0,
       active: rail ? Number(rail.getAttribute('data-rail-active')) : -1,
       lines: lines.length,
+      dots: dots.length,
       activeLines: rail ? [...rail.querySelectorAll('.grid-rail-line.is-active')].map((x) => Number(x.getAttribute('data-rail-line'))) : [],
-      barW: bars[0] ? R(bars[0]).w : null,
-      barH: bars[0] ? R(bars[0]).h : null,
+      dotW: dots[0] ? R(dots[0]).w : null,
+      dotH: dots[0] ? R(dots[0]).h : null,
+      dotWs: dots.map((d) => R(d).w),
       lineW: lines[0] ? R(lines[0]).w : null,
       lineH: lines[0] ? R(lines[0]).h : null,
       railBox: rail ? R(rail) : null,
       wrapBox: R(wrap),
-      colors: bars.map((b) => getComputedStyle(b).backgroundColor),
+      colors: dots.map((b) => getComputedStyle(b).backgroundColor),
+      plateBg: rcs ? rcs.backgroundColor : null,
+      plateRadius: rcs ? rcs.borderRadius : null,
+      plateShadow: rcs ? rcs.boxShadow : null,
+      plateVar: getComputedStyle(document.documentElement).getPropertyValue('--rail-plate-a').trim(),
+      railOpacity: rcs ? rcs.opacity : null,
       scrollTop: Math.round(sc.scrollTop),
       max: Math.max(0, Math.round(sc.scrollHeight - sc.clientHeight)),
       ch: sc.clientHeight,
@@ -12445,16 +12453,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   })
   const near81 = (a, b, tol = 1) => Math.abs(a - b) <= tol
   const PURPLE81 = 'rgb(110, 93, 246)'
-  const GRAY81 = 'rgba(0, 0, 0, 0.22)'
+  const LAV81 = 'rgb(183, 173, 250)'
 
   /* 81a 出现条件 / 外观尺寸 / 位置：500 张 → 9 条（ceil(屏数) 夹 9）；横线 28×3、按钮 28×14、整列贴图片区右侧 18px 垂直居中 */
   const r81a = await rail81()
   ok(
-    '81a 看图视图（500 张）出现悬浮刻度导航：9 条、0 号高亮紫色；横线 28×3、按钮 28×14；整列贴图片区右侧约 18px 且垂直居中',
-    Boolean(r81a) && r81a.has && r81a.n === 9 && r81a.expectN === 9 && r81a.lines === 9 && r81a.active === 0 &&
+    '81a 看图视图（500 张）出现悬浮刻度导航（v0.7.76 圆点+胶囊底板）：9 个圆点、0 号当前深紫放大 10px、其余浅紫 8px；按钮 20×14；白色胶囊底板 rgba(255,255,255,0.8) 圆角 12；整列贴图片区右侧 18px 且垂直居中',
+    Boolean(r81a) && r81a.has && r81a.n === 9 && r81a.expectN === 9 && r81a.lines === 9 && r81a.dots === 9 && r81a.active === 0 &&
       JSON.stringify(r81a.activeLines) === JSON.stringify([0]) &&
-      near81(r81a.barW, 28) && near81(r81a.barH, 3) && near81(r81a.lineW, 28) && near81(r81a.lineH, 14) &&
-      r81a.colors[0] === PURPLE81 && r81a.colors[1] === GRAY81 && r81a.scrollTop === 0 &&
+      near81(r81a.lineW, 20) && near81(r81a.lineH, 14) &&
+      near81(r81a.dotW, 10) && near81(r81a.dotH, 10) && r81a.dotWs.slice(1).every((w) => near81(w, 8)) &&
+      r81a.colors[0] === PURPLE81 && r81a.colors[1] === LAV81 && r81a.scrollTop === 0 &&
+      r81a.plateBg === 'rgba(255, 255, 255, 0.8)' && r81a.plateRadius === '12px' && r81a.plateVar === '0.8' && r81a.railOpacity === '1' &&
       near81(r81a.wrapBox.right - r81a.railBox.right, 18, 2) &&
       Math.abs((r81a.railBox.y + r81a.railBox.h / 2) - (r81a.wrapBox.y + r81a.wrapBox.h / 2)) <= 2,
     JSON.stringify(r81a),
@@ -12465,10 +12475,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await wait(1000)
   const r81b = await rail81()
   ok(
-    '81b 点最后一条：滚到最底（中途懒加载 300→500 撑高内容，仍按目标比例落回最底）；最后一条紫、第一条灰',
+    '81b 点最后一条：滚到最底（中途懒加载 300→500 撑高内容，仍按目标比例落回最底）；最后一条紫、第一条浅紫',
     r81b.n === 9 && r81b.active === r81b.n - 1 && Math.abs(r81b.scrollTop - r81b.max) <= 2 &&
       JSON.stringify(r81b.activeLines) === JSON.stringify([r81b.n - 1]) &&
-      r81b.colors[r81b.n - 1] === PURPLE81 && r81b.colors[0] === GRAY81,
+      r81b.colors[r81b.n - 1] === PURPLE81 && r81b.colors[0] === LAV81,
     JSON.stringify(r81b),
   )
 
@@ -12574,6 +12584,113 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   )
   await page.locator('.fv-back').click()
   await wait(400)
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 82. v0.7.76：刻度导航胶囊底板透明度设置（四档 0 / 40 / 60 / 80）
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 82. v0.7.76（刻度导航底板透明度设置：四档 0/40/60/80、默认 80、即时生效并记住） ==')
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(700)
+  const openSet82 = async () => {
+    await page.locator('.topbar-right [aria-label="设置"]').click()
+    await page.waitForSelector('.settings')
+    await wait(300)
+  }
+  const closeSet82 = async () => {
+    await page.locator('.settings').getByRole('button', { name: '关闭' }).click()
+    await wait(400)
+  }
+  const plate82 = () => page.evaluate(() => {
+    const rail = document.querySelector('.grid-rail')
+    const sec = document.querySelector('.settings .set-rail-plate')
+    const s = (() => { try { return JSON.parse(window.__readKey('settings') || '{}') } catch (e) { return {} } })()
+    return {
+      railBg: rail ? getComputedStyle(rail).backgroundColor : null,
+      dots: document.querySelectorAll('.grid-rail-dot').length,
+      varA: getComputedStyle(document.documentElement).getPropertyValue('--rail-plate-a').trim(),
+      settingsPlate: s.railPlate === undefined ? null : s.railPlate,
+      secAttr: sec ? sec.getAttribute('data-rail-plate') : null,
+      btnOn: sec ? [...sec.querySelectorAll('button.on')].map((b) => b.getAttribute('data-rail-plate-btn')) : null,
+      btnLabels: sec ? [...sec.querySelectorAll('button[data-rail-plate-btn]')].map((b) => b.textContent.trim()) : null,
+    }
+  })
+
+  /* 82a 设置里新增分组：四档按钮、默认选中 80% */
+  await openSet82()
+  const r82a = await plate82()
+  ok(
+    '82a 设置里出现「看图 · 右侧刻度导航底板」分组：四档按钮（不显示 / 淡 40% / 中 60% / 明显 80%），默认选中 80%；底板 rgba(255,255,255,0.8)',
+    Boolean(r82a) && r82a.secAttr === '80' && JSON.stringify(r82a.btnLabels) === JSON.stringify(['不显示', '淡 40%', '中 60%', '明显 80%']) &&
+      JSON.stringify(r82a.btnOn) === JSON.stringify(['80']) && r82a.railBg === 'rgba(255, 255, 255, 0.8)' && r82a.varA === '0.8',
+    JSON.stringify(r82a),
+  )
+
+  /* 82b 点「淡 40%」：立刻生效 + 落盘；关设置后仍生效 */
+  await page.locator('.settings [data-rail-plate-btn="40"]').click()
+  await wait(450)
+  const r82b = await plate82()
+  await closeSet82()
+  const r82b2 = await plate82()
+  ok(
+    '82b 点「淡 40%」：按钮切到 40、railBg 变 rgba(255,255,255,0.4)、CSS 变量 0.4、settings.railPlate=40 落盘；关设置后仍生效',
+    r82b.secAttr === '40' && JSON.stringify(r82b.btnOn) === JSON.stringify(['40']) && r82b.railBg === 'rgba(255, 255, 255, 0.4)' &&
+      r82b.varA === '0.4' && r82b.settingsPlate === 40 && r82b2.railBg === 'rgba(255, 255, 255, 0.4)',
+    JSON.stringify({ r82b, r82b2 }),
+  )
+
+  /* 82c 点「不显示」：底板与投影一起消失、圆点仍在、当前圆点仍紫 */
+  await openSet82()
+  await page.locator('.settings [data-rail-plate-btn="0"]').click()
+  await wait(450)
+  const r82c0 = await plate82()
+  await closeSet82()
+  const r82c = await page.evaluate(() => {
+    const rail = document.querySelector('.grid-rail')
+    const dot = document.querySelector('.grid-rail-line.is-active .grid-rail-dot')
+    return {
+      railBg: rail ? getComputedStyle(rail).backgroundColor : null,
+      railShadow: rail ? getComputedStyle(rail).boxShadow : null,
+      dots: document.querySelectorAll('.grid-rail-dot').length,
+      activeDotBg: dot ? getComputedStyle(dot).backgroundColor : null,
+    }
+  })
+  ok(
+    '82c 点「不显示」：底板 rgba(255,255,255,0) 且投影透明度归 0（一起消失）；9 个圆点仍在、当前圆点仍是紫色 #6e5df6',
+    r82c0.secAttr === '0' && r82c0.settingsPlate === 0 && r82c0.varA === '0' && r82c.railBg === 'rgba(255, 255, 255, 0)' &&
+      /rgba\(0, 0, 0, 0\)/.test(r82c.railShadow || '') && r82c.dots === 9 && r82c.activeDotBg === PURPLE81,
+    JSON.stringify({ r82c0, r82c }),
+  )
+
+  /* 82d 点「中 60%」后整页重载：设置记住（railPlate 60 / 变量 0.6 / 看图后底板 0.6） */
+  await openSet82()
+  await page.locator('.settings [data-rail-plate-btn="60"]').click()
+  await wait(450)
+  await closeSet82()
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(1200)
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(900)
+  const r82d = await plate82()
+  ok(
+    '82d 选「中 60%」后重载页面：settings 记住 railPlate=60、根变量 0.6、看图视图刻度列底板 rgba(255,255,255,0.6)',
+    r82d.settingsPlate === 60 && r82d.varA === '0.6' && r82d.railBg === 'rgba(255, 255, 255, 0.6)',
+    JSON.stringify(r82d),
+  )
+
+  /* 82e 收尾：重载后设置里仍选中 60%；点回「明显 80%」→ 底板回 0.8、落盘 80 */
+  await openSet82()
+  const r82e0 = await plate82()
+  await page.locator('.settings [data-rail-plate-btn="80"]').click()
+  await wait(400)
+  await closeSet82()
+  const r82e = await plate82()
+  ok(
+    '82e（收尾）重载后设置里仍选中 60%；再点回「明显 80%」→ 底板回 0.8、落盘 80',
+    r82e0.secAttr === '60' && JSON.stringify(r82e0.btnOn) === JSON.stringify(['60']) && r82e.settingsPlate === 80 &&
+      r82e.railBg === 'rgba(255, 255, 255, 0.8)',
+    JSON.stringify({ r82e0, r82e }),
+  )
 
   console.log('\n== 13. 控制台错误 ==')
 

@@ -97,6 +97,11 @@ export interface Settings {
    * 需要时可在设置里显式开启；平时点小条任意处一步还原即可。
    */
   taskbarAutoExpand: boolean
+  /**
+   * v0.7.76：图片网格右侧悬浮刻度导航的「胶囊底板」不透明度档位（0 = 不显示底板，只留圆点）。
+   * 四档 0 / 40 / 60 / 80，默认 80（在任意图片背景上都能看清刻度）。
+   */
+  railPlate: RailPlate
 }
 
 /** v0.7.61：外部程序默认路径（用户 2026-12-29 指定：FastStone Image Viewer） */
@@ -110,6 +115,16 @@ export const START_VIEW_OPTIONS: { key: StartView; label: string }[] = [
   { key: 'folders', label: '文件夹' },
   { key: 'picks', label: '挑选单' },
 ]
+
+/** v0.7.76：右侧刻度导航「白色胶囊底板」透明度档位（百分比；0 = 不显示底板，只留深浅紫圆点） */
+export type RailPlate = 0 | 40 | 60 | 80
+export const RAIL_PLATE_OPTIONS: { value: RailPlate; label: string }[] = [
+  { value: 0, label: '不显示' },
+  { value: 40, label: '淡 40%' },
+  { value: 60, label: '中 60%' },
+  { value: 80, label: '明显 80%' },
+]
+export const DEFAULT_RAIL_PLATE: RailPlate = 80
 
 /** v0.7.52：历史区行数范围（折叠固定 2 行） */
 export const HISTORY_ROWS_MIN = 2
@@ -139,6 +154,7 @@ export const DEFAULT_SETTINGS: Settings = {
   startView: 'filter',
   externalApp: DEFAULT_EXTERNAL_APP,
   taskbarAutoExpand: false,
+  railPlate: DEFAULT_RAIL_PLATE,
 }
 
 const SETTINGS_KEY = 'settings'
@@ -164,6 +180,7 @@ function fresh(): Settings {
     startView: 'filter',
     externalApp: DEFAULT_EXTERNAL_APP,
     taskbarAutoExpand: false,
+    railPlate: DEFAULT_RAIL_PLATE,
   }
 }
 
@@ -218,6 +235,12 @@ function normalizePinViews(v: unknown): ScopePinViews {
   }
 }
 
+/** v0.7.76：底板透明度兜底到四档之一；不认识的脏值 → 默认 80 */
+function normalizeRailPlate(v: unknown): RailPlate {
+  const n = Number(v)
+  return n === 0 || n === 40 || n === 60 || n === 80 ? (n as RailPlate) : DEFAULT_RAIL_PLATE
+}
+
 export async function loadSettings(): Promise<Settings> {
   try {
     const raw = await pixcall.storage.get(SETTINGS_KEY)
@@ -258,6 +281,8 @@ export async function loadSettings(): Promise<Settings> {
       externalApp: typeof o.externalApp === 'string' ? o.externalApp : DEFAULT_EXTERNAL_APP,
       // v0.7.62：老存档没有这个字段 → 默认关，避免升上来就自动弹窗
       taskbarAutoExpand: o.taskbarAutoExpand === true,
+      // v0.7.76：刻度导航底板透明度档位（老存档没有 → 默认 80）
+      railPlate: normalizeRailPlate(o.railPlate),
     }
   } catch {
     return fresh()

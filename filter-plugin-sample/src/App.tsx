@@ -92,14 +92,17 @@ import { IconFilter, IconRefresh, IconWinClose } from './components/Icons'
 import { useWindowStage } from './hooks/useWindowStage'
 import {
   DEFAULT_EXTERNAL_APP,
+  DEFAULT_RAIL_PLATE,
   DEFAULT_SCOPE_PIN_WIDTH,
   DEFAULT_VIEWER_INFO_WIDTH,
   HISTORY_ROWS_MAX,
   HISTORY_ROWS_MIN,
   loadSettings,
+  RAIL_PLATE_OPTIONS,
   saveSettings,
   START_VIEW_OPTIONS,
   type ClickMode,
+  type RailPlate,
   type ScopePinViews,
   type StartView,
 } from './lib/settings'
@@ -330,6 +333,8 @@ export default function App() {
   const [externalApp, setExternalApp] = useState(DEFAULT_EXTERNAL_APP)
   /** v0.7.62：收起小条后是否允许「一拿到 focus 就自动展开」（默认关，避免主程序最小化/无操作时误弹出最大化） */
   const [taskbarAutoExpand, setTaskbarAutoExpand] = useState(false)
+  /** v0.7.76：右侧刻度导航「白色胶囊底板」透明度档位（0/40/60/80，默认 80；0 = 不显示底板只留圆点） */
+  const [railPlate, setRailPlate] = useState<RailPlate>(DEFAULT_RAIL_PLATE)
   /** 当前这张图的宿主详情（description / size / 时间等只有宿主有，扫描缓存里没有） */
   const [viewerDetail, setViewerDetail] = useState<EntryDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
@@ -520,6 +525,7 @@ export default function App() {
           startView: 'filter' as const,
           externalApp: DEFAULT_EXTERNAL_APP,
           taskbarAutoExpand: false,
+          railPlate: DEFAULT_RAIL_PLATE,
         })),
         loadRecentTags().catch(() => [] as string[]),
         readImpressionFolders().catch(() => [] as string[]),
@@ -542,6 +548,7 @@ export default function App() {
       setStartView(prefs.startView)
       setExternalApp(prefs.externalApp)
       setTaskbarAutoExpand(prefs.taskbarAutoExpand)
+      setRailPlate(prefs.railPlate)
       // v0.7.54：启动时按设置打开默认视图（筛选 / 看图 / 文件夹 / 挑选单）
       setView(prefs.startView)
       setTagSort(prefs.tagSort)
@@ -2078,6 +2085,16 @@ export default function App() {
     notify(side === 'right' ? '范围面板常驻位置：右侧' : '范围面板常驻位置：左侧')
   }, [notify])
 
+  /** v0.7.76：刻度导航底板透明度（四档，立即生效；写进根 CSS 变量 --rail-plate-a 供 .grid-rail 使用） */
+  const changeRailPlate = useCallback(
+    (v: RailPlate) => {
+      setRailPlate(v)
+      const label = RAIL_PLATE_OPTIONS.find((o) => o.value === v)?.label ?? String(v)
+      notify(v === 0 ? '刻度导航底板：不显示（只留圆点）' : `刻度导航底板透明度：${label}`)
+    },
+    [notify],
+  )
+
   /** v0.7.54：启动时默认视图（筛选 / 看图 / 文件夹 / 挑选单）；下次启动生效，当前视图不跳 */
   const changeStartView = useCallback((v: StartView) => {
     setStartView(v)
@@ -2194,11 +2211,16 @@ export default function App() {
   /** 最近使用：id → 标签 + 所属组，反查不到的（已删/已合并）自动跳过 */
   const recentTags = useMemo(() => resolveRecent(groups, recentTagIds), [groups, recentTagIds])
 
+  /* v0.7.76：刻度导航底板透明度 → 根元素 CSS 变量（--rail-plate-a 0–0.8；0 时底板与投影一起隐藏，只留圆点） */
+  useEffect(() => {
+    document.documentElement.style.setProperty('--rail-plate-a', String(railPlate / 100))
+  }, [railPlate])
+
   // 设置落盘：所有字段一起写；只在 ready 之后写，避免启动阶段拿默认值覆盖已存的设置
   useEffect(() => {
     if (phase !== 'ready') return
-    void saveSettings({ clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, scopePinnedFolders: pinnedFolders, scopeExpandedFolders: expandedFolders, scopeSingle, historyRows, scopePinSide, startView, externalApp, taskbarAutoExpand }).catch(() => {})
-  }, [clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, pinnedFolders, expandedFolders, scopeSingle, historyRows, scopePinSide, startView, externalApp, taskbarAutoExpand, phase])
+    void saveSettings({ clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, scopePinnedFolders: pinnedFolders, scopeExpandedFolders: expandedFolders, scopeSingle, historyRows, scopePinSide, startView, externalApp, taskbarAutoExpand, railPlate }).catch(() => {})
+  }, [clickMode, tagSort, viewerInfo, viewerInfoWidth, descOrder, scopePin, scopePinViews, scopePinWidth, folderSort, includeSub, scopeOnlyHit, pinnedFolders, expandedFolders, scopeSingle, historyRows, scopePinSide, startView, externalApp, taskbarAutoExpand, railPlate, phase])
 
   useEffect(() => {
     if (phase !== 'ready') return
@@ -4954,6 +4976,8 @@ export default function App() {
           onChangeHistoryRows={changeHistoryRows}
           startView={startView}
           onChangeStartView={changeStartView}
+          railPlate={railPlate}
+          onChangeRailPlate={changeRailPlate}
           externalApp={externalApp}
           onChangeExternalApp={changeExternalApp}
           taskbarAutoExpand={taskbarAutoExpand}

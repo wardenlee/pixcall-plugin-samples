@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { GroupBucket, GroupDiag } from '../lib/filterCore'
 import type { ProbeResult } from '../lib/caps'
-import { DEFAULT_EXTERNAL_APP, HISTORY_ROWS_MAX, HISTORY_ROWS_MIN, START_VIEW_OPTIONS, type ClickMode, type ScopePinViews, type StartView } from '../lib/settings'
+import { DEFAULT_EXTERNAL_APP, HISTORY_ROWS_MAX, HISTORY_ROWS_MIN, RAIL_PLATE_OPTIONS, START_VIEW_OPTIONS, type ClickMode, type RailPlate, type ScopePinViews, type StartView } from '../lib/settings'
 import type { HygieneItem } from '../lib/tags'
 import { DEFAULT_PICK_NAME, MAX_PICK_LISTS, type PickListDef } from '../lib/pickLists'
 import {
@@ -146,6 +146,8 @@ export function SettingsPanel({
   onChangeHistoryRows,
   startView,
   onChangeStartView,
+  railPlate,
+  onChangeRailPlate,
   externalApp,
   onChangeExternalApp,
   taskbarAutoExpand,
@@ -197,6 +199,9 @@ export function SettingsPanel({
   /* ── v0.7.54 启动时右侧主视图默认打开哪个视图 ── */
   startView: StartView
   onChangeStartView: (v: StartView) => void
+  /* ── v0.7.76 图片网格右侧刻度导航的白色胶囊底板透明度（0/40/60/80） ── */
+  railPlate: RailPlate
+  onChangeRailPlate: (v: RailPlate) => void
   /* ── v0.7.61 外部程序路径（右键「用外部程序打开」用；默认 FastStone；空串 = 系统默认程序） ── */
   externalApp: string
   onChangeExternalApp: (v: string) => void
@@ -320,6 +325,33 @@ export function SettingsPanel({
             <div className="set-tip">
               每次启动插件（或重开窗口）时右侧主视图先打开这里选的视图；<b>默认是「筛选」</b>（老行为）。
               启动后仍可随时用顶栏的「筛选 / 看图 / 文件夹 / 挑选单」切换，不会改动这个设置。
+            </div>
+          </div>
+
+          {/* v0.7.76：图片网格右侧悬浮刻度导航的「胶囊底板」透明度（四档；0 = 不显示底板只留深浅紫圆点） */}
+          <div className="set-sec set-rail-plate" data-rail-plate={railPlate}>
+            <div className="set-title">看图 · 右侧刻度导航底板</div>
+            <div className="set-row">
+              <span className="hint">刻度列背后白色胶囊底板的不透明度</span>
+              <div className="scope-side-mode" role="group" aria-label="刻度导航底板透明度">
+                {RAIL_PLATE_OPTIONS.map((o) => (
+                  <button
+                    type="button"
+                    key={o.value}
+                    className={railPlate === o.value ? 'on' : ''}
+                    aria-pressed={railPlate === o.value}
+                    data-rail-plate-btn={o.value}
+                    onClick={() => onChangeRailPlate(o.value)}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="set-tip">
+              图片较多时看图网格右侧会出现一列悬浮「刻度圆点」（点击 / 按住拖动按比例定位，当前圆点紫色随滚动更新）。
+              底板就是这列圆点后面那层<b>半透明白色圆角底</b>：白底 / 深色 / 花纹图片上都靠它把刻度衬出来。
+              选<b>「不显示」</b>则只留深浅紫圆点（更不挡图，但在花背景上可能看不清）；<b>默认「明显 80%」</b>。改了立刻生效、记住。
             </div>
           </div>
 

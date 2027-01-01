@@ -185,7 +185,7 @@ function GridRail({ scrollerRef, deps }: { scrollerRef: React.RefObject<HTMLDivE
             }
           }}
         >
-          <span className="grid-rail-bar" />
+          <span className="grid-rail-dot" />
         </button>
       ))}
     </div>
