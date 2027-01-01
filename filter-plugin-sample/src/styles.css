@@ -4641,7 +4641,8 @@ body.is-marquee .toolbar {
   min-height: 0;
 }
 .grid-rail {
-  /* v0.7.73 加；v0.7.76 改版：深浅紫双色圆点 + 半透明白色胶囊底板（透明度由设置 --rail-plate-a 控制，0 = 不显示底板） */
+  /* v0.7.73 加；v0.7.76 圆点 + 半透明白色胶囊底板；v0.7.77：底板宽 24、圆角 12；
+     按钮圆点 8px 深紫 #6e5df6，当前放大到内圆 14px + 外圆环 2px 浅紫 #b7adfa */
   position: absolute;
   right: 18px;
   top: 50%;
@@ -4650,7 +4651,8 @@ body.is-marquee .toolbar {
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 7px 5px;
+  width: 24px;
+  padding: 7px 2px;
   border-radius: 12px;
   background: rgba(255, 255, 255, var(--rail-plate-a, 0.8));
   box-shadow: 0 1px 4px rgba(0, 0, 0, calc(var(--rail-plate-a, 0.8) * 0.28));
@@ -4676,15 +4678,16 @@ body.is-marquee .toolbar {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #b7adfa;
-  transition: background-color 0.12s ease, width 0.12s ease, height 0.12s ease;
+  background: #6e5df6;
+  transition: background-color 0.12s ease, width 0.12s ease, height 0.12s ease, box-shadow 0.12s ease;
 }
 .grid-rail-line:hover .grid-rail-dot {
-  background: #8a7cf8;
+  box-shadow: 0 0 0 2px rgba(183, 173, 250, 0.6);
 }
 .grid-rail-line.is-active .grid-rail-dot,
 .grid-rail-line.is-active:hover .grid-rail-dot {
-  width: 10px;
-  height: 10px;
+  width: 14px;
+  height: 14px;
   background: #6e5df6;
+  box-shadow: 0 0 0 2px #b7adfa;
 }

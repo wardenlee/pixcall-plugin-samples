@@ -12439,6 +12439,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
       railBox: rail ? R(rail) : null,
       wrapBox: R(wrap),
       colors: dots.map((b) => getComputedStyle(b).backgroundColor),
+      rings: dots.map((b) => getComputedStyle(b).boxShadow),
       plateBg: rcs ? rcs.backgroundColor : null,
       plateRadius: rcs ? rcs.borderRadius : null,
       plateShadow: rcs ? rcs.boxShadow : null,
@@ -12453,19 +12454,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   })
   const near81 = (a, b, tol = 1) => Math.abs(a - b) <= tol
   const PURPLE81 = 'rgb(110, 93, 246)'
-  const LAV81 = 'rgb(183, 173, 250)'
+  const RING81 = 'rgb(183, 173, 250) 0px 0px 0px 2px'
 
   /* 81a 出现条件 / 外观尺寸 / 位置：500 张 → 9 条（ceil(屏数) 夹 9）；横线 28×3、按钮 28×14、整列贴图片区右侧 18px 垂直居中 */
   const r81a = await rail81()
   ok(
-    '81a 看图视图（500 张）出现悬浮刻度导航（v0.7.76 圆点+胶囊底板）：9 个圆点、0 号当前深紫放大 10px、其余浅紫 8px；按钮 20×14；白色胶囊底板 rgba(255,255,255,0.8) 圆角 12；整列贴图片区右侧 18px 且垂直居中',
+    '81a 看图视图（500 张）悬浮刻度导航（v0.7.77）：9 个圆点；底板宽 24 圆角 12（rgba(255,255,255,0.8)）；未选圆点 8px 深紫、0 号当前 14px 内圆 + 2px 浅紫外环；按钮 20×14；距右 18px 垂直居中',
     Boolean(r81a) && r81a.has && r81a.n === 9 && r81a.expectN === 9 && r81a.lines === 9 && r81a.dots === 9 && r81a.active === 0 &&
       JSON.stringify(r81a.activeLines) === JSON.stringify([0]) &&
       near81(r81a.lineW, 20) && near81(r81a.lineH, 14) &&
-      near81(r81a.dotW, 10) && near81(r81a.dotH, 10) && r81a.dotWs.slice(1).every((w) => near81(w, 8)) &&
-      r81a.colors[0] === PURPLE81 && r81a.colors[1] === LAV81 && r81a.scrollTop === 0 &&
+      near81(r81a.dotW, 14) && near81(r81a.dotH, 14) && r81a.dotWs.slice(1).every((w) => near81(w, 8)) &&
+      r81a.colors[0] === PURPLE81 && r81a.colors[1] === PURPLE81 &&
+      r81a.rings[0] === RING81 && r81a.rings[1] === 'none' && r81a.scrollTop === 0 &&
       r81a.plateBg === 'rgba(255, 255, 255, 0.8)' && r81a.plateRadius === '12px' && r81a.plateVar === '0.8' && r81a.railOpacity === '1' &&
-      near81(r81a.wrapBox.right - r81a.railBox.right, 18, 2) &&
+      near81(r81a.railBox.w, 24) && near81(r81a.wrapBox.right - r81a.railBox.right, 18, 2) &&
       Math.abs((r81a.railBox.y + r81a.railBox.h / 2) - (r81a.wrapBox.y + r81a.wrapBox.h / 2)) <= 2,
     JSON.stringify(r81a),
   )
@@ -12475,10 +12477,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await wait(1000)
   const r81b = await rail81()
   ok(
-    '81b 点最后一条：滚到最底（中途懒加载 300→500 撑高内容，仍按目标比例落回最底）；最后一条紫、第一条浅紫',
+    '81b 点最后一条：滚到最底（中途懒加载 300→500 撑高内容，仍按目标比例落回最底）；最后一条 14px+外环、第一条回 8px 无环',
     r81b.n === 9 && r81b.active === r81b.n - 1 && Math.abs(r81b.scrollTop - r81b.max) <= 2 &&
       JSON.stringify(r81b.activeLines) === JSON.stringify([r81b.n - 1]) &&
-      r81b.colors[r81b.n - 1] === PURPLE81 && r81b.colors[0] === LAV81,
+      r81b.colors[r81b.n - 1] === PURPLE81 && r81b.colors[0] === PURPLE81 &&
+      r81b.rings[r81b.n - 1] === RING81 && r81b.rings[0] === 'none',
     JSON.stringify(r81b),
   )
 
