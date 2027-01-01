@@ -103,27 +103,39 @@ export function IconMenu({ size = 14, style, title }: IconProps) {
 }
 
 /**
- * 展开到最底层（v0.7.71）：两个叠加/嵌套的向右三角 —— 外面一个空心大三角 + 里面偏右叠一个实心小三角。
+ * 展开到最底层（v0.7.71 加；v0.7.73 换形）：两个左右部分重叠的空心三角（宽 22×高 16，与右侧原生实心 ▸ 区分）——
+ * 用户反馈原来「空心大三角 + 内层实心小三角」在 12px 下糊成一个空心三角、太小看不清也难点，
+ * 改为两个重叠的空心三角、整体放大（描边 1.7、两三角重叠约 1px、少留空隙）。
  * 用在「含孙文件夹」的树行左侧（原三角左边的空位里），点击 = 把该夹子树展开到最底层 / 再点折回。
  */
-export function IconExpandDeep({ size = 12, style, title }: IconProps) {
+export function IconExpandDeep({
+  width = 22,
+  height = 16,
+  style,
+  title,
+}: {
+  width?: number
+  height?: number
+  style?: React.CSSProperties
+  title?: string
+}) {
   return (
     <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
+      width={width}
+      height={height}
+      viewBox="0 0 22 16"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.8}
+      strokeWidth={1.7}
       strokeLinejoin="round"
+      strokeLinecap="round"
       aria-hidden={title ? undefined : true}
       style={style}
     >
       {title && <title>{title}</title>}
-      {/* 外层大三角（空心描边） */}
-      <path d="M3 5 L14.5 12 L3 19 Z" />
-      {/* 内层小三角（实心，叠在外层右侧里） */}
-      <path d="M11 8.4 L18 12 L11 15.6 Z" fill="currentColor" stroke="none" />
+      {/* 两个左右部分重叠的空心三角（重叠约 1px；总宽约 21px） */}
+      <path d="M1.2 2 L11.4 8 L1.2 14 Z" />
+      <path d="M10.4 2 L20.6 8 L10.4 14 Z" />
     </svg>
   )
 }

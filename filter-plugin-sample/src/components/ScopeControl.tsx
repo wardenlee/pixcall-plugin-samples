@@ -573,7 +573,9 @@ export function ScopeControl({
     /* v0.7.71：含孙文件夹的「展开到最底层」图标 —— 库根行不显示（Q1 B）；搜索中隐藏（搜索本身已全展开，Q4 A）；
        子树「有子夹的节点」全在展开集里 → 已全展开态（图标变紫，title 变「折叠这一支」） */
     const deepInternal = deepMap.get(r.id)
-    const canDeep = !isRootRow && deepInternal != null && !searching
+    /* v0.7.73：图标放大到 22×16（宽 ≥20，点击更容易）。一级子夹（depth=1）靠左侧 8px 列表内边距放（left=-8），
+       更深的层级在层级缩进里放；depth=0 的非库根行（多顶层夹时）没有这个空位，不显示以免叠到三角上。 */
+    const canDeep = !isRootRow && (pinnedRow || r.depth > 0) && deepInternal != null && !searching
     const deepOpen = canDeep ? (deepInternal as string[]).every((x) => expanded.has(x)) : false
     return (
       <div
@@ -610,15 +612,17 @@ export function ScopeControl({
         data-root-row={isRootRow ? '1' : undefined}
         style={{ paddingLeft: pinnedRow ? 0 : r.depth * 14 }}
       >
-        {/* v0.7.71：含孙文件夹的「展开到最底层」双三角图标 —— 绝对定位在原三角左侧的空位里（不占布局流）：
-            普通行走层级缩进留下的最后 14px（depth*14-14 起）；置顶行走原本空着的 24px 三角占位左侧。 */}
+        {/* v0.7.71：含孙文件夹的「展开到最底层」双三角图标 —— 绝对定位在原三角左侧的空位里（不占布局流）。
+            v0.7.73：图标放大到 22×16（宽 ≥20、高不缩），右缘贴住本行三角左缘 → left = depth*14 - 22：
+            一级子夹 = -8（落在 .folder-list 左侧 8px 内边距里，由 CSS 外扩 margin/padding 保证不被裁）；
+            更深层级落在缩进空位里；置顶行仍贴行首 0（落在原 24px 空三角占位里）。 */}
         {canDeep && (
           <button
             type="button"
             className={`folder-deep${deepOpen ? ' is-open' : ''}`}
             data-expand-deep="1"
             data-deep-state={deepOpen ? 'open' : 'closed'}
-            style={{ left: pinnedRow ? 0 : Math.max(0, r.depth * 14 - 14) }}
+            style={{ left: pinnedRow ? 0 : r.depth * 14 - 22 }}
             onClick={(ev) => {
               ev.preventDefault()
               ev.stopPropagation()
@@ -628,7 +632,7 @@ export function ScopeControl({
             aria-label={deepOpen ? '折叠这一支（回到展开前的状态）' : '展开到最底层（含所有下级文件夹）'}
             aria-pressed={deepOpen}
           >
-            <IconExpandDeep size={12} />
+            <IconExpandDeep />
           </button>
         )}
         {pinnedRow ? (

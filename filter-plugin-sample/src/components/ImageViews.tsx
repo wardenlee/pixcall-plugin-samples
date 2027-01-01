@@ -33,6 +33,165 @@ export type SelectMode = 'replace' | 'toggle' | 'range'
 /** v0.7.63：拖拽图片卡片时写进 dataTransfer 的自定义类型（App 用它在 dragover/drop 时识别） */
 export const ENTRY_DRAG_MIME = 'application/x-pixcall-entries'
 
+/**
+ * v0.7.73：图片网格右侧的悬浮「刻度导航」（参考图：竖排粗横线）。
+ *   · 条数随内容屏数自适应：2–9 条（ceil(scrollHeight / clientHeight) 夹在 [2, 9]）；一屏放得下 / 不能滚动 → 不显示；
+ *   · 点第 j 条 = 按比例滚到 (j/(n-1)) × 最大滚动距离（第 1 条=最顶、最后一条=最底）；
+ *   · 按住横线上下拖动（移动超过 3px 才进入拖动）→ 按指针在整列里的纵向比例连续滚；
+ *   · 当前条 = 按 scrollTop 比例四舍五入到最近刻度，紫色高亮、随滚动实时更新（rAF 节流）。
+ * 放在 .grid-wrap（相对定位）里、不放进 .grid-scroll（否则会跟着内容滚走，也会被框选的 mousedown 捕获）。
+ */
+const RAIL_MAX = 9
+function GridRail({ scrollerRef, deps }: { scrollerRef: React.RefObject<HTMLDivElement | null>; deps: string }) {
+  const [info, setInfo] = useState({ n: 0, k: 0, max: 0 })
+  const railRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{ id: number; y: number; moved: boolean } | null>(null)
+  /* 目标比例：点线/拖动后记住，若随后懒加载把内容撑高（scrollHeight 变了），按新 max 重落到同一比例，
+     否则点最后一条 → 触发加载更多 → 又不在最底了。用户自己滚轮/拖滚动条/按键/触屏 → 清掉目标。 */
+  const goalRef = useRef<number | null>(null)
+  const lastMaxRef = useRef(-1)
+
+  const measure = useCallback(() => {
+    const el = scrollerRef.current
+    if (!el) return
+    const max = Math.max(0, el.scrollHeight - el.clientHeight)
+    const prevMax = lastMaxRef.current
+    lastMaxRef.current = max
+    if (goalRef.current != null && max > 0 && max !== prevMax) {
+      const t = Math.max(0, Math.min(max, Math.round(goalRef.current * max)))
+      if (Math.abs(el.scrollTop - t) > 1) el.scrollTop = t
+    }
+    if (max <= 1 || el.clientHeight <= 0) {
+      setInfo((p) => (p.n === 0 ? p : { n: 0, k: 0, max: 0 }))
+      return
+    }
+    const n = Math.min(RAIL_MAX, Math.max(2, Math.ceil(el.scrollHeight / el.clientHeight)))
+    const k = Math.min(n - 1, Math.max(0, Math.round((el.scrollTop / max) * (n - 1))))
+    setInfo((p) => (p.n === n && p.k === k && p.max === max ? p : { n, k, max }))
+  }, [scrollerRef])
+
+  useEffect(() => {
+    const el = scrollerRef.current
+    if (!el) return
+    goalRef.current = null
+    lastMaxRef.current = -1
+    let raf = 0
+    const onScroll = () => {
+      if (raf) return
+      raf = window.requestAnimationFrame(() => {
+        raf = 0
+        measure()
+      })
+    }
+    const clearGoal = () => {
+      goalRef.current = null
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    el.addEventListener('wheel', clearGoal, { passive: true })
+    el.addEventListener('pointerdown', clearGoal)
+    el.addEventListener('touchstart', clearGoal, { passive: true })
+    el.addEventListener('keydown', clearGoal)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measure()) : null
+    if (ro) {
+      ro.observe(el)
+      const g = el.querySelector('.grid')
+      if (g) ro.observe(g)
+    }
+    measure()
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      el.removeEventListener('wheel', clearGoal)
+      el.removeEventListener('pointerdown', clearGoal)
+      el.removeEventListener('touchstart', clearGoal)
+      el.removeEventListener('keydown', clearGoal)
+      if (ro) ro.disconnect()
+      if (raf) window.cancelAnimationFrame(raf)
+    }
+  }, [scrollerRef, measure, deps])
+
+  const scrollTo = useCallback(
+    (top: number) => {
+      const el = scrollerRef.current
+      if (!el) return
+      const max = Math.max(0, el.scrollHeight - el.clientHeight)
+      el.scrollTop = Math.max(0, Math.min(max, Math.round(top)))
+    },
+    [scrollerRef],
+  )
+
+  const { n, k, max } = info
+  if (n < 2 || max <= 0) return null
+
+  const endDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current
+    if (!d || d.id !== e.pointerId) return
+    dragRef.current = null
+    try {
+      railRef.current?.releasePointerCapture(e.pointerId)
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return (
+    <div
+      className="grid-rail"
+      ref={railRef}
+      data-grid-rail="1"
+      data-rail-count={n}
+      data-rail-active={k}
+      role="group"
+      aria-label="图片滚动定位刻度"
+      onPointerMove={(e) => {
+        const d = dragRef.current
+        if (!d || d.id !== e.pointerId) return
+        if (!d.moved && Math.abs(e.clientY - d.y) < 3) return
+        d.moved = true
+        const r = railRef.current?.getBoundingClientRect()
+        if (!r || r.height <= 0) return
+        const ratio = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))
+        goalRef.current = ratio
+        scrollTo(ratio * max)
+      }}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+    >
+      {Array.from({ length: n }, (_, j) => (
+        <button
+          key={j}
+          type="button"
+          className={`grid-rail-line${j === k ? ' is-active' : ''}`}
+          data-rail-line={j}
+          data-rail-active={j === k ? '1' : '0'}
+          aria-label={`定位到第 ${j + 1}/${n} 段`}
+          aria-pressed={j === k}
+          onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return
+            e.preventDefault()
+            dragRef.current = { id: e.pointerId, y: e.clientY, moved: false }
+            try {
+              railRef.current?.setPointerCapture(e.pointerId)
+            } catch {
+              /* ignore */
+            }
+            goalRef.current = j / (n - 1)
+            scrollTo((j / (n - 1)) * max)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              goalRef.current = j / (n - 1)
+              scrollTo((j / (n - 1)) * max)
+            }
+          }}
+        >
+          <span className="grid-rail-bar" />
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /** 图片网格（增量渲染 + 换结果时归零） */
 export const ImageGrid = memo(function ImageGrid({
   entries,
@@ -158,8 +317,9 @@ export const ImageGrid = memo(function ImageGrid({
   )
 
   return (
-    <div className="grid-scroll" ref={scrollerRef} onScroll={onScroll} onMouseDown={marquee.onMouseDown}>
-      <MarqueeOverlay box={marquee.box} />
+    <div className="grid-wrap">
+      <div className="grid-scroll" ref={scrollerRef} onScroll={onScroll} onMouseDown={marquee.onMouseDown}>
+        <MarqueeOverlay box={marquee.box} />
       <div className="grid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${COL_W[size]}px, 1fr))` }}>
         {shown.map((e, i) => {
           const src = thumbUrl(fileServer, e)
@@ -250,6 +410,8 @@ export const ImageGrid = memo(function ImageGrid({
           已显示 {limit.toLocaleString()} / {entries.length.toLocaleString()} 张 · 继续滚动加载
         </div>
       )}
+      </div>
+      <GridRail scrollerRef={scrollerRef} deps={`${resetKey}|${size}`} />
     </div>
   )
 })

@@ -12008,7 +12008,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     JSON.stringify(initRows79),
   )
 
-  /* 79b 位置宽度不变：同层 f1（有图标）与 f2（无图标）的三角 / 勾选框 / 文件夹名坐标一致；图标 14 宽、落在三角左侧空位里 */
+  /* 79b 位置宽度不变：同层 f1（有图标）与 f2（无图标）的三角 / 勾选框 / 文件夹名坐标一致；
+     v0.7.73 起图标放大到 22×16（按钮 22×26，宽 ≥20、高不缩），f1（depth=1）右缘贴三角左缘、左半借列表 8px 内边距 */
   const geo79 = await page.evaluate(() => {
     const R = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x * 10) / 10, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 } }
     const pick = (id) => {
@@ -12017,15 +12018,21 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
       return {
         wrap: R(w), caret: R(w.querySelector('.folder-carets')), cb: R(w.querySelector('.folder-row input[type="checkbox"]')),
         name: R(w.querySelector('.folder-name')), deep: d ? R(d) : null,
+        svg: d && d.querySelector('svg') ? R(d.querySelector('svg')) : null,
+        paths: d ? d.querySelectorAll('svg path').length : 0,
+        filled: d ? [...d.querySelectorAll('svg path')].map((p) => getComputedStyle(p).fill) : [],
       }
     }
     return { f1: pick('f1'), f2: pick('f2') }
   })
   ok(
-    '79b 不动现有布局：f1 与 f2 的三角 / 勾选框 / 文件夹名 x 坐标一致、三角宽仍 24；叠加图标宽 14，完整落在三角左侧空位内且不越出行框',
+    '79b 不动现有布局：f1 与 f2 的三角 / 勾选框 / 文件夹名 x 坐标一致、三角宽仍 24；双三角图标 22×16（≥20 宽）、两条空心描边 path、右缘贴三角左缘',
     Boolean(geo79.f1.deep) && near79(geo79.f1.caret.x, geo79.f2.caret.x) && near79(geo79.f1.cb.x, geo79.f2.cb.x) &&
       near79(geo79.f1.name.x, geo79.f2.name.x) && near79(geo79.f1.caret.w, 24, 1) && near79(geo79.f2.caret.w, 24, 1) &&
-      near79(geo79.f1.deep.w, 14, 1) && geo79.f1.deep.x >= geo79.f1.wrap.x - 0.6 && geo79.f1.deep.x + geo79.f1.deep.w <= geo79.f1.caret.x + 0.6,
+      near79(geo79.f1.deep.w, 22, 1) && near79(geo79.f1.deep.h, 26, 1) &&
+      near79(geo79.f1.deep.x, geo79.f1.wrap.x - 8, 1) && near79(geo79.f1.deep.x + geo79.f1.deep.w, geo79.f1.caret.x, 1) &&
+      Boolean(geo79.f1.svg) && geo79.f1.svg.w >= 20 && geo79.f1.svg.h >= 14 &&
+      geo79.f1.paths === 2 && geo79.f1.filled.every((f) => f === 'none'),
     JSON.stringify(geo79),
   )
 
@@ -12141,13 +12148,17 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     const w = document.querySelector('.folder-pins .folder-row-wrap[data-pinned-row="1"]')
     if (!w) return null
     const d = w.querySelector('[data-expand-deep="1"]')
-    const R = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x * 10) / 10, w: Math.round(r.width * 10) / 10 } }
-    return { has: Boolean(d), state: d ? d.getAttribute('data-deep-state') : null, wrap: R(w), deep: d ? R(d) : null, caret: R(w.querySelector('.folder-carets')) }
+    const R = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x * 10) / 10, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 } }
+    return {
+      has: Boolean(d), state: d ? d.getAttribute('data-deep-state') : null, wrap: R(w), deep: d ? R(d) : null,
+      svg: d && d.querySelector('svg') ? R(d.querySelector('svg')) : null, caret: R(w.querySelector('.folder-carets')),
+    }
   })
   ok(
-    '79h 置顶行（Q2）同样有图标：置顶块里 f1 行显示 closed 图标（宽 14，贴行首 0 处，落在原本空着的 24px 三角占位左半边里）',
+    '79h 置顶行（Q2）同样有图标：置顶块里 f1 行显示 closed 双三角（22×16，贴行首 0 处，落在原本空着的 24px 三角占位里）',
     Boolean(pinInfo79) && pinInfo79.has && pinInfo79.state === 'closed' && pinInfo79.deep &&
-      near79(pinInfo79.deep.x, pinInfo79.wrap.x, 0.6) && near79(pinInfo79.deep.w, 14, 1) &&
+      near79(pinInfo79.deep.x, pinInfo79.wrap.x, 0.6) && near79(pinInfo79.deep.w, 22, 1) && near79(pinInfo79.deep.h, 26, 1) &&
+      Boolean(pinInfo79.svg) && pinInfo79.svg.w >= 20 && pinInfo79.svg.h >= 14 &&
       pinInfo79.deep.x + pinInfo79.deep.w <= pinInfo79.caret.x + pinInfo79.caret.w + 0.6,
     JSON.stringify(pinInfo79),
   )
@@ -12364,6 +12375,189 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   })
   await page.keyboard.press('Escape')
   await wait(250)
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 81. v0.7.73：图片网格右侧悬浮刻度导航（参考图式竖排粗横线）
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 81. v0.7.73（右侧悬浮刻度导航：条数自适应 2–9 / 点击按比例定位 / 拖动连续滚 / 紫色当前条随滚动更新 / 不足一屏隐藏） ==')
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await page.evaluate(() => {
+    localStorage.removeItem('__f44_folders')
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith('__pc_store__:')) localStorage.removeItem(k)
+    }
+  })
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.getByRole('button', { name: '扫描', exact: true }).click()
+  await page.waitForFunction(() => /扫描完成|缓存已保存|缓存保存失败/.test(document.body.innerText), null, { timeout: 20000 })
+  await wait(800)
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(800)
+
+  const rail81 = () => page.evaluate(() => {
+    const sc = document.querySelector('.grid-scroll')
+    const wrap = document.querySelector('.grid-wrap')
+    const rail = document.querySelector('.grid-rail')
+    if (!sc || !wrap) return null
+    const R = (el) => {
+      const r = el.getBoundingClientRect()
+      return { x: Math.round(r.x * 10) / 10, y: Math.round(r.y * 10) / 10, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10, right: Math.round(r.right * 10) / 10, bottom: Math.round(r.bottom * 10) / 10 }
+    }
+    const lines = rail ? [...rail.querySelectorAll('.grid-rail-line')] : []
+    const bars = rail ? [...rail.querySelectorAll('.grid-rail-bar')] : []
+    return {
+      has: Boolean(rail),
+      n: rail ? Number(rail.getAttribute('data-rail-count')) : 0,
+      active: rail ? Number(rail.getAttribute('data-rail-active')) : -1,
+      lines: lines.length,
+      activeLines: rail ? [...rail.querySelectorAll('.grid-rail-line.is-active')].map((x) => Number(x.getAttribute('data-rail-line'))) : [],
+      barW: bars[0] ? R(bars[0]).w : null,
+      barH: bars[0] ? R(bars[0]).h : null,
+      lineW: lines[0] ? R(lines[0]).w : null,
+      lineH: lines[0] ? R(lines[0]).h : null,
+      railBox: rail ? R(rail) : null,
+      wrapBox: R(wrap),
+      colors: bars.map((b) => getComputedStyle(b).backgroundColor),
+      scrollTop: Math.round(sc.scrollTop),
+      max: Math.max(0, Math.round(sc.scrollHeight - sc.clientHeight)),
+      ch: sc.clientHeight,
+      sh: sc.scrollHeight,
+      expectN: Math.min(9, Math.max(2, Math.ceil(sc.scrollHeight / Math.max(1, sc.clientHeight)))),
+    }
+  })
+  const near81 = (a, b, tol = 1) => Math.abs(a - b) <= tol
+  const PURPLE81 = 'rgb(110, 93, 246)'
+  const GRAY81 = 'rgba(0, 0, 0, 0.22)'
+
+  /* 81a 出现条件 / 外观尺寸 / 位置：500 张 → 9 条（ceil(屏数) 夹 9）；横线 28×3、按钮 28×14、整列贴图片区右侧 18px 垂直居中 */
+  const r81a = await rail81()
+  ok(
+    '81a 看图视图（500 张）出现悬浮刻度导航：9 条、0 号高亮紫色；横线 28×3、按钮 28×14；整列贴图片区右侧约 18px 且垂直居中',
+    Boolean(r81a) && r81a.has && r81a.n === 9 && r81a.expectN === 9 && r81a.lines === 9 && r81a.active === 0 &&
+      JSON.stringify(r81a.activeLines) === JSON.stringify([0]) &&
+      near81(r81a.barW, 28) && near81(r81a.barH, 3) && near81(r81a.lineW, 28) && near81(r81a.lineH, 14) &&
+      r81a.colors[0] === PURPLE81 && r81a.colors[1] === GRAY81 && r81a.scrollTop === 0 &&
+      near81(r81a.wrapBox.right - r81a.railBox.right, 18, 2) &&
+      Math.abs((r81a.railBox.y + r81a.railBox.h / 2) - (r81a.wrapBox.y + r81a.wrapBox.h / 2)) <= 2,
+    JSON.stringify(r81a),
+  )
+
+  /* 81b 点最后一条：滚到最底（中途懒加载 300→500 把内容撑高，目标比例保持 → 仍落回最底）；最后一条变紫 */
+  await page.locator('.grid-rail-line').last().click()
+  await wait(1000)
+  const r81b = await rail81()
+  ok(
+    '81b 点最后一条：滚到最底（中途懒加载 300→500 撑高内容，仍按目标比例落回最底）；最后一条紫、第一条灰',
+    r81b.n === 9 && r81b.active === r81b.n - 1 && Math.abs(r81b.scrollTop - r81b.max) <= 2 &&
+      JSON.stringify(r81b.activeLines) === JSON.stringify([r81b.n - 1]) &&
+      r81b.colors[r81b.n - 1] === PURPLE81 && r81b.colors[0] === GRAY81,
+    JSON.stringify(r81b),
+  )
+
+  /* 81c 点中间一条（index 4）：按比例定位 */
+  await page.locator('.grid-rail-line').nth(4).click()
+  await wait(450)
+  const r81c = await rail81()
+  const want81c = Math.round((4 / (r81c.n - 1)) * r81c.max)
+  ok(
+    '81c 点中间第 5 条（index 4）：scrollTop = 4/8 × 最大滚动距离；当前条 = 4 号紫色',
+    r81c.active === 4 && Math.abs(r81c.scrollTop - want81c) <= 2 &&
+      JSON.stringify(r81c.activeLines) === JSON.stringify([4]) && r81c.colors[4] === PURPLE81,
+    JSON.stringify({ r81c, want81c }),
+  )
+
+  /* 81d 随滚动实时更新（不点导航，直接改 scrollTop）：25% → 2 号；75% → 6 号 */
+  await page.evaluate(() => {
+    const sc = document.querySelector('.grid-scroll')
+    if (sc) sc.scrollTop = Math.round((sc.scrollHeight - sc.clientHeight) * 0.25)
+  })
+  await wait(350)
+  const r81d1 = await rail81()
+  await page.evaluate(() => {
+    const sc = document.querySelector('.grid-scroll')
+    if (sc) sc.scrollTop = Math.round((sc.scrollHeight - sc.clientHeight) * 0.75)
+  })
+  await wait(350)
+  const r81d2 = await rail81()
+  ok(
+    '81d 随滚动实时更新：滚到 25% → 高亮 2 号；滚到 75% → 高亮 6 号（9 条四舍五入）',
+    r81d1.active === 2 && JSON.stringify(r81d1.activeLines) === JSON.stringify([2]) && r81d1.colors[2] === PURPLE81 &&
+      r81d2.active === 6 && JSON.stringify(r81d2.activeLines) === JSON.stringify([6]) && r81d2.colors[6] === PURPLE81,
+    JSON.stringify({ r81d1, r81d2 }),
+  )
+
+  /* 81e 按住横线往下拖到列底：pointer capture + 纵向比例映射连续滚 */
+  const railBox81e = await page.evaluate(() => {
+    const r = document.querySelector('.grid-rail').getBoundingClientRect()
+    return { x: r.x, y: r.y, w: r.width, h: r.height }
+  })
+  await page.mouse.move(railBox81e.x + railBox81e.w / 2, railBox81e.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(railBox81e.x + railBox81e.w / 2, railBox81e.y + railBox81e.h - 1, { steps: 8 })
+  await wait(150)
+  await page.mouse.up()
+  await wait(450)
+  const r81e = await rail81()
+  ok(
+    '81e 按住横线往下拖到列底 → 连续滚到最底并高亮最后一条（指针比例映射）',
+    r81e.active === r81e.n - 1 && r81e.scrollTop >= r81e.max * 0.97 &&
+      JSON.stringify(r81e.activeLines) === JSON.stringify([r81e.n - 1]),
+    JSON.stringify(r81e),
+  )
+
+  /* 81f 内容一屏放得下 → 隐藏；缩回窗口 → 回来 */
+  await page.setViewportSize({ width: 2600, height: 9500 })
+  await wait(1000)
+  const fit81 = await page.evaluate(() => {
+    const sc = document.querySelector('.grid-scroll')
+    return {
+      rail: document.querySelectorAll('.grid-rail').length,
+      sh: sc ? sc.scrollHeight : 0,
+      ch: sc ? sc.clientHeight : 0,
+      cells: document.querySelectorAll('.grid-cell').length,
+      wrap: Boolean(document.querySelector('.grid-wrap')),
+    }
+  })
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await wait(1000)
+  const r81f = await rail81()
+  ok(
+    '81f 内容一屏放得下（窗口拉到 2600×9500，scrollHeight ≤ clientHeight）→ 刻度导航隐藏；缩回 1180×820 → 回来（9 条）',
+    fit81.wrap && fit81.sh <= fit81.ch && fit81.rail === 0 && r81f.has && r81f.n === 9,
+    JSON.stringify({ fit81, r81f }),
+  )
+
+  /* 81g 文件夹视图：卡片主视图没有刻度导航；双击进夹后的图片网格有 */
+  await page.locator('.view-switch button', { hasText: '文件夹' }).click()
+  await wait(600)
+  const fv81a = await page.evaluate(() => ({
+    rail: document.querySelectorAll('.grid-rail').length,
+    cards: document.querySelectorAll('.folder-card').length,
+  }))
+  await page.locator('.folder-card[data-folder-id="f2"]').first().dblclick()
+  await wait(900)
+  const fv81b = await page.evaluate(() => {
+    const sc = document.querySelector('.grid-scroll')
+    const rail = document.querySelector('.grid-rail')
+    return {
+      back: Boolean(document.querySelector('.fv-back')),
+      cells: document.querySelectorAll('.grid-cell').length,
+      rail: Boolean(rail),
+      n: rail ? Number(rail.getAttribute('data-rail-count')) : 0,
+      sh: sc ? sc.scrollHeight : 0,
+      ch: sc ? sc.clientHeight : 0,
+    }
+  })
+  ok(
+    '81g 文件夹视图：卡片主视图没有刻度导航；双击进入 f2 的图片网格 → 出现刻度导航（条数 = ceil(屏数) 夹在 2–9）',
+    fv81a.rail === 0 && fv81a.cards > 0 && fv81b.back && fv81b.cells > 0 && fv81b.rail && fv81b.n >= 2 && fv81b.n <= 9 &&
+      fv81b.n === Math.min(9, Math.max(2, Math.ceil(fv81b.sh / Math.max(1, fv81b.ch)))),
+    JSON.stringify({ fv81a, fv81b }),
+  )
+  await page.locator('.fv-back').click()
+  await wait(400)
 
   console.log('\n== 13. 控制台错误 ==')
 

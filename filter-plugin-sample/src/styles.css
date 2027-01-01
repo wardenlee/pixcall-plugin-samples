@@ -4591,7 +4591,8 @@ body.is-marquee .toolbar {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  width: 14px;
+  /* v0.7.73：按钮 22×26（原 14×26）配合放大后的双三角图标（22×16），点击更容易 */
+  width: 22px;
   height: 26px;
   display: inline-flex;
   align-items: center;
@@ -4614,4 +4615,68 @@ body.is-marquee .toolbar {
 }
 .folder-deep svg {
   display: block;
+}
+
+/* ══════════ v0.7.73：放大版双三角图标（22×16）+ 图片网格右侧悬浮刻度导航 ══════════ */
+/* 一级子夹行的双三角按钮（left=-8）落在列表左侧；把 .folder-list 的盒子向左外扩 8px、同时补 8px 左内边距：
+   行内容的 x 坐标保持不变（不会被 overflow:auto 裁掉左边 8px） */
+.scope-panel .folder-list {
+  margin-left: -8px;
+  padding-left: 8px;
+}
+/* ImageGrid 的新外壳：.grid-scroll 照旧负责滚动，刻度导航绝对定位在外壳里（不随内容滚动、也不进框选） */
+.grid-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.grid-wrap > .grid-scroll {
+  min-height: 0;
+}
+.grid-rail {
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  z-index: 40;
+  opacity: 0.55;
+  transition: opacity 0.15s ease;
+  touch-action: none;
+  user-select: none;
+}
+.grid-rail:hover {
+  opacity: 1;
+}
+.grid-rail-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 14px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+.grid-rail-bar {
+  display: block;
+  width: 28px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.22);
+  transition: background-color 0.12s ease;
+}
+.grid-rail-line:hover .grid-rail-bar {
+  background: rgba(0, 0, 0, 0.45);
+}
+.grid-rail-line.is-active .grid-rail-bar,
+.grid-rail-line.is-active:hover .grid-rail-bar {
+  background: #6e5df6;
 }
