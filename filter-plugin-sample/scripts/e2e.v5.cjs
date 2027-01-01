@@ -183,6 +183,8 @@ function preloadScript(data) {
   window.__tagsOf = (id) => { const e = DATA.entries.find((x) => x.id === id); return e ? e.tagIds.slice() : []; };
   window.__idsWithoutTag = (tid) => DATA.entries.filter((e) => !e.tagIds.includes(tid)).map((e) => e.id);
   window.__idsWithTag = (tid) => DATA.entries.filter((e) => e.tagIds.includes(tid)).map((e) => e.id);
+  // v0.7.72：把某条条目挪到指定文件夹（只改 mock 内存；配合 __f44_folders 造「深层夹里的图」用例）
+  window.__setEntryParent = (id, pid) => { const e = DATA.entries.find((x) => x.id === id); if (e) e.parentId = String(pid); };
   /**
    * v0.7.10：造「宿主自动加后缀」的重复标签 —— 同一批图散在三个标签上：
    *   精致（未分组，干净名）2 张｜精致-（1）精致（3-材质组）3 张｜精致-（2）精致（3-材质组）1 张
@@ -12170,6 +12172,184 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   ok(
     '79h-3 取消置顶 → 置顶块消失，原树行仍在',
     (await page.locator('.folder-pins').count()) === 0 && (await wrap79('f1').count()) === 1,
+  )
+
+  /* 收尾：移除数据覆盖、还原设置、关面板 */
+  await page.evaluate(() => {
+    localStorage.removeItem('__f44_folders')
+    try {
+      const s = JSON.parse(localStorage.getItem('__pc_store__:settings') || '{}')
+      s.scopeExpandedFolders = []
+      s.scopePinnedFolders = []
+      localStorage.setItem('__pc_store__:settings', JSON.stringify(s))
+    } catch (e) { /* ignore */ }
+  })
+  await page.keyboard.press('Escape')
+  await wait(250)
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 80. v0.7.72：看图定位修复（同夹换图也重新补展开 + 滚动；面板打开 / 搜索清空也补定位；手动收起不自动弹开）
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 80. v0.7.72（看图定位修复：深层夹收起后同夹换图也能重新定位；面板刚打开/搜索清空也补；手动收起不弹开） ==')
+  /* 5 层数据（对齐用户真机路径 D:\\1-参考案例\\C--项目案例\\2021-2025\\<项目>\\<子夹>）：同级前面塞 30 个测试夹，
+     让深层行落在列表可视区之外（顺带验「补展开后滚进可见区」）。3 张图（条目编号 497–499）挪进最底层 f1c。 */
+  const deepFolders80 = [
+    { id: '1', name: '01-参考库', parentId: '0', fileCount: 500, inTrash: false },
+    ...Array.from({ length: 30 }, (_, i) => ({
+      id: 'd' + String(i + 1).padStart(2, '0'),
+      name: 'A-测试夹' + String(i + 1).padStart(2, '0'),
+      parentId: '1',
+      fileCount: 1,
+      inTrash: false,
+    })),
+    { id: 'f1', name: 'C--项目案例', parentId: '1', fileCount: 420, inTrash: false },
+    { id: 'f1a', name: '2021-2025', parentId: 'f1', fileCount: 120, inTrash: false },
+    { id: 'f1b', name: 'D-戴诺DEINO展厅.鄢', parentId: 'f1a', fileCount: 30, inTrash: false },
+    { id: 'f1c', name: 'D-戴诺DEINO展厅-完工照片', parentId: 'f1b', fileCount: 3, inTrash: false },
+    { id: 'f2', name: '02-同业珠宝空间', parentId: '1', fileCount: 77, inTrash: false },
+  ]
+  await page.addInitScript(() => {
+    try {
+      const raw = window.localStorage.getItem('__f44_folders')
+      if (raw) window.__foldersOverride = JSON.parse(raw)
+    } catch (e) { /* ignore */ }
+  })
+  await page.evaluate((fs) => {
+    localStorage.setItem('__f44_folders', JSON.stringify(fs))
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith('__pc_store__:')) localStorage.removeItem(k)
+    }
+  }, deepFolders80)
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.evaluate(() => {
+    for (const i of [497, 498, 499]) window.__setEntryParent('65' + String(1000000000000000 + i), 'f1c')
+  })
+  await page.getByRole('button', { name: '扫描', exact: true }).click()
+  await page.waitForFunction(() => /扫描完成|缓存已保存|缓存保存失败/.test(document.body.innerText), null, { timeout: 20000 })
+  await wait(800)
+  await page.locator('.view-switch button', { hasText: '看图' }).click()
+  await wait(600)
+  await page.locator('.scope-caret').click()
+  await page.waitForSelector('.scope-panel', { timeout: 5000 })
+  await wait(300)
+  await page.locator('.scope-panel .scope-bulk-row .scope-quick-btn', { hasText: '全库' }).first().click()
+  await wait(500)
+
+  const st80 = () => page.evaluate(() => {
+    const list = document.querySelector('.folder-list')
+    const lr = list ? list.getBoundingClientRect() : null
+    const root = list ? list.querySelector('.folder-row-wrap.is-root-fixed') : null
+    const locEl = document.querySelector('.folder-row-wrap.is-located')
+    const lr2 = locEl ? locEl.getBoundingClientRect() : null
+    const rr = root ? root.getBoundingClientRect() : null
+    const rb = document.querySelector('[data-root-reset="1"]')
+    return {
+      rows: [...document.querySelectorAll('.folder-list .folder-row-wrap[data-folder-id]')]
+        .map((w) => w.getAttribute('data-folder-id'))
+        .filter((id) => !/^d\d+$/.test(id || '')),
+      loc: [...document.querySelectorAll('.folder-row-wrap.is-located')].map((w) => w.getAttribute('data-folder-id')),
+      panel: Boolean(document.querySelector('.scope-panel')),
+      scrollTop: list ? Math.round(list.scrollTop) : 0,
+      visible: Boolean(lr2 && lr && rr) && lr2.top >= rr.bottom - 1 && lr2.bottom <= lr.bottom + 1,
+      rootMode: rb ? rb.getAttribute('data-root-mode') : null,
+    }
+  })
+  const clickDeep80 = async (n) => {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const clicked = await page.evaluate((n) => {
+        const c = [...document.querySelectorAll('.grid-cell')].find((x) => Number((x.getAttribute('data-entry-id') || '').slice(-3)) === n)
+        if (!c) return null
+        c.click()
+        return c.getAttribute('data-entry-id')
+      }, n)
+      if (clicked) { await wait(1000); return clicked }
+      await page.evaluate(() => { const s = document.querySelector('.grid-scroll'); if (s) s.scrollTop = s.scrollHeight })
+      await wait(500)
+    }
+    return null
+  }
+
+  /* 80a 面板开 + 全库 + 深层全折叠：点最底层图（编号 497，夹 f1c）→ 自动补展开深层行、高亮 f1c、并滚进可见区 */
+  const id80a = await clickDeep80(497)
+  await wait(400)
+  const s80a = await st80()
+  /* 注：上面 clickDeep80 里的 c.click() 是页内合成点击，选中后需等 React 跑完定位（clickDeep80 已 wait 1000） */
+  ok(
+    '80a 面板开+全库+深层全折叠：点最底层图（f1c，编号 497）→ 左侧自动补展开 f1a/f1b/f1c 行、高亮 f1c、并滚进可见区（长列表无需手动滚）',
+    Boolean(id80a) && ['f1', 'f1a', 'f1b', 'f1c', 'f2'].every((id) => s80a.rows.includes(id)) &&
+      JSON.stringify(s80a.loc) === JSON.stringify(['f1c']) && s80a.visible && s80a.scrollTop > 0,
+    JSON.stringify(s80a),
+  )
+
+  /* 80b 点三横线收起（Q4 甲：尊重手动收起，不自动弹开） */
+  await page.locator('[data-root-reset="1"]').click()
+  await wait(900)
+  const s80b = await st80()
+  ok(
+    '80b 点三横线收起（Q4 甲 尊重手动收起）：深层行全部收回、高亮消失；等 0.9 秒仍保持收起（不会自己又弹开）',
+    JSON.stringify(s80b.rows) === JSON.stringify(['1', 'f1', 'f2']) && s80b.loc.length === 0 && s80b.rootMode === 'level1',
+    JSON.stringify(s80b),
+  )
+
+  /* 80c 同一深层夹里换一张图（编号 498，所在夹 f1c 没变）→ 仍重新补展开并定位（修前这里不触发） */
+  const id80c = await clickDeep80(498)
+  await wait(400)
+  const s80c = await st80()
+  ok(
+    '80c 同一深层夹里换一张图（编号 498，夹 f1c 没变）→ 仍重新补展开并定位回来：f1a/f1b/f1c 行出现、高亮 f1c、滚进可见区（修前不触发 → 定位不回来）',
+    Boolean(id80c) && ['f1', 'f1a', 'f1b', 'f1c', 'f2'].every((id) => s80c.rows.includes(id)) &&
+      JSON.stringify(s80c.loc) === JSON.stringify(['f1c']) && s80c.visible && s80c.scrollTop > 0,
+    JSON.stringify(s80c),
+  )
+
+  /* 80d 面板关着时点最底层另一张图（编号 499）→ 打开面板立刻补上定位（Q3 甲：关着时不自动弹开） */
+  await page.keyboard.press('Escape')
+  await wait(350)
+  const s80d0 = await st80()
+  const id80d = await clickDeep80(499)
+  await wait(300)
+  const s80d1 = await st80()
+  await page.locator('.scope-caret').click()
+  await wait(900)
+  const s80d2 = await st80()
+  ok(
+    '80d 面板关着时点最底层另一张图（编号 499）→ 打开面板立刻补上定位：f1a/f1b/f1c 行出现、高亮 f1c、滚进可见区（关着时不自动弹开）',
+    s80d0.panel === false && Boolean(id80d) && s80d1.panel === false && s80d1.rows.length === 0 &&
+      s80d2.panel === true && ['f1a', 'f1b', 'f1c'].every((id) => s80d2.rows.includes(id)) &&
+      JSON.stringify(s80d2.loc) === JSON.stringify(['f1c']) && s80d2.visible,
+    JSON.stringify({ s80d0, s80d1, s80d2 }),
+  )
+
+  /* 80e 收起后关面板、点另一夹图（f2，编号 450）→ 打开面板：高亮 f2 并滚进可见区、不再展开深层支 */
+  await page.locator('[data-root-reset="1"]').click()
+  await wait(500)
+  await page.keyboard.press('Escape')
+  await wait(350)
+  const id80e = await clickDeep80(450)
+  await wait(300)
+  await page.locator('.scope-caret').click()
+  await wait(900)
+  const s80e = await st80()
+  ok(
+    '80e 收起后关面板、点另一夹的图（f2，编号 450）→ 打开面板：高亮 f2 并滚进可见区，且不再展开 f1 深层支',
+    Boolean(id80e) && s80e.panel && JSON.stringify(s80e.loc) === JSON.stringify(['f2']) && s80e.visible &&
+      !s80e.rows.includes('f1c') && s80e.scrollTop > 0,
+    JSON.stringify(s80e),
+  )
+
+  /* 80f 搜索中不定位；清空搜索后自动回到定位（目标 f2 行高亮并可见） */
+  await page.locator('.scope-search').fill('DEINO')
+  await wait(500)
+  const s80f0 = await st80()
+  await page.locator('.scope-search').fill('')
+  await wait(900)
+  const s80f1 = await st80()
+  ok(
+    '80f 搜索中不定位；清空搜索后自动回到定位：高亮 f2 行并可见',
+    s80f0.loc.length === 0 && JSON.stringify(s80f1.loc) === JSON.stringify(['f2']) && s80f1.visible,
+    JSON.stringify({ s80f0, s80f1 }),
   )
 
   /* 收尾：移除数据覆盖、还原设置、关面板 */

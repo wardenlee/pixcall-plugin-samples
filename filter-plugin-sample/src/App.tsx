@@ -1012,20 +1012,25 @@ export default function App() {
    * 图在库根散图（parentId 为空或是库根夹）→ 定位库根行；夹不在树里（已删）→ 不定位。
    * 只做视觉定位（展开 + 滚动 + 高亮），不改勾选、不改范围。
    */
-  const locateImageFolderId = useMemo<string | null>(() => {
+  /* v0.7.72：定位的「触发对象」= 当前选中的那张图本身（entry id），不再只看它所在的夹 id。
+     用户 2027-01-01 反馈：同一深层夹里换一张图（夹没变）时原来不重新定位 —— 手动收起/折叠过就再也回不来。
+     面板关着时不定位（Q3 甲）；打开面板那一刻也要能补上定位（ScopeControl 的触发串含 showPanel）。 */
+  const locateTargetId = useMemo<string | null>(() => {
     if (view !== 'grid') return null
     /* v0.7.68：只有「真的只勾了一个文件夹」（scope.ids 恰好 1 个）才不跟图 —— 面板滚动跟着范围走。
        勾了多个文件夹、勾一个父夹连带子夹（含子文件夹开着时面板会勾上父夹+整棵子树）、勾了库根行（全树都勾上）
        都算多选 → 照常定位。以前用 topLevelIds(...).length === 1 判「单夹」，把「父夹带子夹」「库根行」也当成单夹
        而不定位，导致多选文件夹时多数时候不跟图（用户 2026-12-31 反馈）。 */
     if (scope.kind === 'folders' && scope.ids.length === 1) return null
-    const targetId = viewerIdx !== null ? (activeList[viewerIdx]?.id ?? null) : selection.length === 1 ? selection[0] : null
-    if (!targetId) return null
-    const pid = allById.get(targetId)?.parentId || ''
+    return viewerIdx !== null ? (activeList[viewerIdx]?.id ?? null) : selection.length === 1 ? selection[0] : null
+  }, [view, scope, viewerIdx, activeList, selection])
+  const locateImageFolderId = useMemo<string | null>(() => {
+    if (!locateTargetId) return null
+    const pid = allById.get(locateTargetId)?.parentId || ''
     if (!pid) return rootFolderId
     if (rootFolderId && pid === rootFolderId) return rootFolderId
     return tree.byId.has(pid) ? pid : null
-  }, [view, scope, tree, viewerIdx, activeList, selection, allById, rootFolderId])
+  }, [locateTargetId, allById, tree, rootFolderId])
 
 
   /* ── v0.7.27：范围/条件变了、结果换了一批 → 看图尽量停在"同一张图"上 ──
@@ -4440,6 +4445,7 @@ export default function App() {
           dropTargetFolderId={dragTarget}
           onRowMenu={(ev, id, name) => void onScopeRowMenu(ev, id, name)}
           locateFolderId={locateImageFolderId}
+          locateEntryId={locateTargetId}
           onRowDragStart={onScopeRowDragStart}
           currentRowId={scopeRowCur}
         />

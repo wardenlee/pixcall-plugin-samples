@@ -52,6 +52,7 @@ export function ScopeControl({
   dropTargetFolderId = null,
   onRowMenu,
   locateFolderId = null,
+  locateEntryId = null,
   onRowDragStart,
   currentRowId = null,
 }: {
@@ -114,6 +115,8 @@ export function ScopeControl({
    * 只做视觉定位：不改勾选/范围；被搜索/仅已选过滤掉时不动。null = 不定位。
    */
   locateFolderId?: string | null
+  /** v0.7.72：当前选中/正在看的那张图的 entry id（定位触发信号 —— 同一夹里换一张图也要重新展开 + 滚动） */
+  locateEntryId?: string | null
   /** v0.7.67：开始拖拽树里的某个文件夹行（一次拖一个；库根行不可拖） */
   onRowDragStart?: (id: string) => void
   /** v0.7.69：左侧树行「当前行」id（最近右键过的行，Delete 键删它里面的命中图）→ 行上加细紫虚线框提示 */
@@ -714,6 +717,8 @@ export function ScopeControl({
      输入框里不抢（搜索框除外：单行输入框里 ↑/↓ 本来也不移动光标）；弹窗/看图/收起由 App 用 arrowNavEnabled 挡住。 */
   /** 把某一行滚进 .folder-list 可见区（上边给 sticky 库根行让位 +2、下边留 2 —— v0.7.56 算法；键盘切换与 v0.7.66 定位共用） */
   const scrollRowIntoView = useCallback((list: HTMLElement, node: HTMLElement) => {
+    /* v0.7.72：库根行固定在列表顶部（sticky），永远可见；对它硬算滚动会把列表顶上去一截 */
+    if (node.classList.contains('is-root-fixed')) return
     const lr = list.getBoundingClientRect()
     const nr = node.getBoundingClientRect()
     const root = list.querySelector<HTMLElement>('.folder-row-wrap.is-root-fixed')
@@ -814,20 +819,35 @@ export function ScopeControl({
   /* ══════════════ v0.7.66：看图时自动「定位」图片所在文件夹 ══════════════
      App 传 locateFolderId = 当前选中/正在看的那张图所在夹（只在范围=全库/多选/排除时给值）。
      这里做三件事：补展开它的祖先（只内存，不写进设置）→ 滚进可见区 → 行上挂 is-located 高亮。
-     与「已勾选」区分：勾选是浅紫底（.on），定位是橙条+橙框+◎（.is-located），两者可同时出现也分得清。
+     与「已勾选」区分：勾选是浅紫底（.on），定位是 2px 紫框 + 浅紫底 + ◎（.is-located），两者可同时出现也分得清。
      v0.7.68：去掉「仅已选」的早退 —— 多选文件夹后常开「仅已选」看这批夹，图所在夹本来就在列表里，照样定位
      （祖先补展开只内存；目标夹没被过滤掉时自然会出现在列表里，找不到行就什么也不动）。
-     不满足条件（面板没开 / 正在搜索 / 夹不在树里 / 被「只看有命中」滤掉）一律不动。 */
-  const locateScrolledRef = useRef<string>('')
-  useEffect(() => {
-    locateScrolledRef.current = ''
-  }, [locateFolderId, showPanel])
+     不满足条件（面板没开 / 正在搜索 / 夹不在树里 / 被「只看有命中」滤掉）一律不动。
+
+     v0.7.72（用户 2027-01-01 反馈：深层夹「有时能定位、有时不能；点三横线收起后有时又能」）：
+       ① 触发信号从「所在夹 id」改为「当前那张图的 entry id」（locateEntryId）—— 同一个深层夹里换一张图
+          （夹 id 没变）也会重新补展开 + 滚动。以前只盯夹 id：收起后点同夹另一张图完全不触发 → 定位不回来。
+       ② 面板刚打开（showPanel 变 true）、搜索清空（searching 变 false）也算一次新触发 → 这两种情况都能补上定位。
+       ③ 去掉「已滚过」的一次性记号（原来单次 rAF 抢在「补展开还没渲染完 / 面板刚开高度未稳」时命中一次、
+          把记号置上后再也不滚）。改成「待滚」标记 pending：逐帧重试直到行真的出现在 DOM 且列表有高度，
+          滚成功才清；中途依赖变化（祖先展开完成）会重排下一轮。
+       ④ Q4 甲（尊重手动收起）：只有「换了图 / 面板打开 / 搜索清空」才补展开；用户点三横线或手动三角收起后
+          不自动弹开（这些操作不改变触发串）。 */
+  const locateSig = `${locateEntryId ?? ''}|${locateFolderId ?? ''}|${showPanel ? 1 : 0}|${searching ? 1 : 0}`
+  const locatePendingRef = useRef(false)
+  const locateSigRef = useRef('')
+  const [locateTick, setLocateTick] = useState(0)
 
   useEffect(() => {
-    if (!showPanel || !locateFolderId) return
-    if (searching) return
+    if (!showPanel || !locateFolderId || searching) {
+      locatePendingRef.current = false
+      locateSigRef.current = ''
+      return
+    }
     if (!tree.byId.has(locateFolderId)) return
     if (scopeOnlyHit && (hitByFolder.get(locateFolderId) ?? 0) <= 0) return
+    if (locateSigRef.current === locateSig) return
+    locateSigRef.current = locateSig
     const need = ancestorsOf(tree, locateFolderId)
     setExpanded((prev) => {
       if (need.every((id) => prev.has(id))) return prev
@@ -835,28 +855,45 @@ export function ScopeControl({
       for (const id of need) next.add(id)
       return next
     })
-  }, [showPanel, locateFolderId, tree, searching, scopeOnlyHit, hitByFolder])
+    locatePendingRef.current = true
+    setLocateTick((t) => t + 1)
+  }, [locateSig, showPanel, locateFolderId, locateEntryId, searching, tree, scopeOnlyHit, hitByFolder])
 
   useEffect(() => {
-    if (!showPanel || !locateFolderId) return
-    if (searching) return
-    if (locateScrolledRef.current === locateFolderId) return
-    const raf = window.requestAnimationFrame(() => {
+    if (!showPanel || !locateFolderId || searching) return
+    if (!locatePendingRef.current) return
+    let stopped = false
+    let raf = 0
+    let tries = 0
+    const tick = () => {
+      if (stopped) return
       const list = listRef.current
-      if (!list) return
-      let node: HTMLElement | null = null
-      for (const n of list.querySelectorAll<HTMLElement>('.folder-row-wrap')) {
-        if (n.dataset.folderId === locateFolderId) {
-          node = n
-          break
+      if (list) {
+        const lr = list.getBoundingClientRect()
+        if (lr.height > 0) {
+          let node: HTMLElement | null = null
+          for (const n of list.querySelectorAll<HTMLElement>('.folder-row-wrap')) {
+            if (n.dataset.folderId === locateFolderId) {
+              node = n
+              break
+            }
+          }
+          if (node) {
+            scrollRowIntoView(list, node)
+            locatePendingRef.current = false
+            return
+          }
         }
       }
-      if (!node) return // 祖先还没展开完（等同一次渲染再试）或被过滤
-      scrollRowIntoView(list, node)
-      locateScrolledRef.current = locateFolderId
-    })
-    return () => window.cancelAnimationFrame(raf)
-  }, [showPanel, locateFolderId, tree, expanded, searching, scrollRowIntoView])
+      // 行还没渲染出来（祖先刚补展开）/ 列表高度还没稳（面板刚打开）→ 下一帧再试；~60 帧仍找不到就停（被过滤掉等）
+      if (tries++ < 60) raf = window.requestAnimationFrame(tick)
+    }
+    raf = window.requestAnimationFrame(tick)
+    return () => {
+      stopped = true
+      window.cancelAnimationFrame(raf)
+    }
+  }, [locateTick, locateSig, showPanel, locateFolderId, searching, tree, expanded, rows, scrollRowIntoView])
   const outsideRows = useMemo(() => {
     const out: { id: string; name: string; fileCount: number }[] = []
     if (!onlySelected || isExclude) return out
