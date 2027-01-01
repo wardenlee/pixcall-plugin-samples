@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
-import { IconChevronDown, IconFolder, IconLibrary, IconMenu } from './Icons'
+import { IconChevronDown, IconExpandDeep, IconFolder, IconLibrary, IconMenu } from './Icons'
 import { ancestorsOf, flattenFolders, folderPath, FOLDER_DRAG_MIME, nextFolderSort, scopeFolderIds, scopeNames, topLevelIds, type FolderSort, type FolderSortKey, type FolderTree } from '../lib/folders'
 import type { Scope } from '../lib/media'
 
@@ -467,6 +467,69 @@ export function ScopeControl({
     else resetToTopLevel()
   }
 
+  /* ══════════════ v0.7.71：含孙文件夹的「展开到最底层」图标 ══════════════
+     用户 2027-01-01：
+       · 含孙文件夹（它的某个子文件夹自己还有子文件夹）的行，在原三角图标左侧的空位里加一个叠/嵌套双三角图标；
+       · 点一下 = 把该夹子树（自身 + 子 + 孙 + 更深）全部展开到最底层；再点一次 = 折回展开前的状态（两态互切）；
+       · 不占布局流（绝对定位）：现有三角、勾选框、文件夹名的位置与宽度都不变；
+       · 库根行（三横线那行）不显示（用户 Q1 选 B）；置顶行有孙也显示、可点（Q2 甲）；搜索中隐藏（Q4 甲）；
+       · 只改「展开/收起」显示，不改勾选/范围/筛选条件。 */
+  /** 夹 id → 该夹子树里「有子夹」的节点（含自身）——只有这些节点的展开状态影响显示。
+      只收录「含孙」的夹（自身有子夹，且某个子夹自己还有子夹）。 */
+  const deepMap = useMemo(() => {
+    const m = new Map<string, string[]>()
+    const parents: string[] = []
+    for (const f of tree.byId.values()) {
+      let grand = false
+      for (const c of tree.children.get(f.id) ?? []) {
+        if ((tree.children.get(c.id) ?? []).length > 0) {
+          grand = true
+          break
+        }
+      }
+      if (grand) parents.push(f.id)
+    }
+    for (const id of parents) {
+      const out: string[] = []
+      const stack: string[] = [id]
+      let guard = 0
+      while (stack.length > 0 && guard++ < 5000) {
+        const cur = stack.pop() as string
+        const kids = tree.children.get(cur) ?? []
+        if (kids.length > 0) out.push(cur)
+        for (const k of kids) stack.push(k.id)
+      }
+      m.set(id, out)
+    }
+    return m
+  }, [tree])
+  /** 展开到最底层那一刻的快照（prev = 点击前 / after = 展开后）——再点图标时精确还原 prev（两态互切） */
+  const deepSnapRef = useRef<{ id: string; prev: Set<string>; after: Set<string> } | null>(null)
+  const sameIdSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((x) => b.has(x))
+  /** 点「展开到最底层」图标：未全展开 → 全展开并记快照；已全展开 → 折回快照（快照对不上就退回把这一支从展开集合里拿掉） */
+  const toggleDeep = (id: string) => {
+    const internal = deepMap.get(id) ?? [id]
+    const allIn = internal.every((x) => expanded.has(x))
+    if (allIn) {
+      const snap = deepSnapRef.current
+      let next: Set<string>
+      if (snap && snap.id === id && sameIdSet(snap.after, expanded)) {
+        next = new Set(snap.prev)
+      } else {
+        next = new Set(expanded)
+        for (const x of internal) next.delete(x)
+      }
+      deepSnapRef.current = null
+      commitExpanded(next)
+      return
+    }
+    const prev = new Set(expanded)
+    const next = new Set(expanded)
+    for (const x of internal) next.add(x)
+    deepSnapRef.current = { id, prev, after: next }
+    commitExpanded(next)
+  }
+
   /** v0.7.49：行尾星标按钮（收藏/置顶）；pinned=true 时金色 */
   const renderPinBtn = (id: string) => {
     const pinned = pinnedFolders.includes(id)
@@ -504,6 +567,11 @@ export function ScopeControl({
     const isLoc = !pinnedRow && locateFolderId !== null && locateFolderId === r.id
     /* v0.7.69：左侧树行「当前行」= 最近右键过的那一行（Delete 键的作用对象；细紫虚线框提示，与定位橙色/勾选紫色填充区分） */
     const isCurRow = !pinnedRow && currentRowId != null && currentRowId === r.id
+    /* v0.7.71：含孙文件夹的「展开到最底层」图标 —— 库根行不显示（Q1 B）；搜索中隐藏（搜索本身已全展开，Q4 A）；
+       子树「有子夹的节点」全在展开集里 → 已全展开态（图标变紫，title 变「折叠这一支」） */
+    const deepInternal = deepMap.get(r.id)
+    const canDeep = !isRootRow && deepInternal != null && !searching
+    const deepOpen = canDeep ? (deepInternal as string[]).every((x) => expanded.has(x)) : false
     return (
       <div
         key={pinnedRow ? `pin-${r.id}` : r.id}
@@ -539,6 +607,27 @@ export function ScopeControl({
         data-root-row={isRootRow ? '1' : undefined}
         style={{ paddingLeft: pinnedRow ? 0 : r.depth * 14 }}
       >
+        {/* v0.7.71：含孙文件夹的「展开到最底层」双三角图标 —— 绝对定位在原三角左侧的空位里（不占布局流）：
+            普通行走层级缩进留下的最后 14px（depth*14-14 起）；置顶行走原本空着的 24px 三角占位左侧。 */}
+        {canDeep && (
+          <button
+            type="button"
+            className={`folder-deep${deepOpen ? ' is-open' : ''}`}
+            data-expand-deep="1"
+            data-deep-state={deepOpen ? 'open' : 'closed'}
+            style={{ left: pinnedRow ? 0 : Math.max(0, r.depth * 14 - 14) }}
+            onClick={(ev) => {
+              ev.preventDefault()
+              ev.stopPropagation()
+              toggleDeep(r.id)
+            }}
+            title={deepOpen ? '折叠这一支（回到展开前的状态）' : '展开到最底层（含所有下级文件夹）'}
+            aria-label={deepOpen ? '折叠这一支（回到展开前的状态）' : '展开到最底层（含所有下级文件夹）'}
+            aria-pressed={deepOpen}
+          >
+            <IconExpandDeep size={12} />
+          </button>
+        )}
         {pinnedRow ? (
           <span className="folder-carets is-empty" />
         ) : r.hasChildren ? (

@@ -102,6 +102,32 @@ export function IconMenu({ size = 14, style, title }: IconProps) {
   )
 }
 
+/**
+ * 展开到最底层（v0.7.71）：两个叠加/嵌套的向右三角 —— 外面一个空心大三角 + 里面偏右叠一个实心小三角。
+ * 用在「含孙文件夹」的树行左侧（原三角左边的空位里），点击 = 把该夹子树展开到最底层 / 再点折回。
+ */
+export function IconExpandDeep({ size = 12, style, title }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinejoin="round"
+      aria-hidden={title ? undefined : true}
+      style={style}
+    >
+      {title && <title>{title}</title>}
+      {/* 外层大三角（空心描边） */}
+      <path d="M3 5 L14.5 12 L3 19 Z" />
+      {/* 内层小三角（实心，叠在外层右侧里） */}
+      <path d="M11 8.4 L18 12 L11 15.6 Z" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
 /** 返回（查看器左上角） */
 export function IconArrowLeft({ size = 14, style, title }: IconProps) {
   return (

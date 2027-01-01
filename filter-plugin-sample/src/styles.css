@@ -4579,3 +4579,39 @@ body.is-marquee .toolbar {
   max-height: var(--marquee-tb-h, none);
   overflow: hidden;
 }
+
+/* ══════════ v0.7.71：含孙文件夹的「展开到最底层」双三角图标 ══════════
+   绝对定位在原三角左侧的空位里（普通行 = 层级缩进留的最后 14px；置顶行 = 空着的三角占位左侧）——
+   不占布局流：现有三角、勾选框、文件夹名的位置与宽度都不变。
+   两态：关闭态灰色（点=展开到最底层）；全展开态紫色 is-open（点=折回展开前的状态）。 */
+.folder-row-wrap {
+  position: relative;
+}
+.folder-deep {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #5f6368;
+  cursor: pointer;
+  z-index: 2;
+}
+.folder-deep:hover {
+  color: #6e5df6;
+  background: #f5f4fe;
+}
+.folder-deep.is-open {
+  color: #6e5df6;
+}
+.folder-deep svg {
+  display: block;
+}

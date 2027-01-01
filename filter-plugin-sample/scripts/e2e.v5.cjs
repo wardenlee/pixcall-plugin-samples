@@ -11925,6 +11925,266 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   await wait(250)
   await page.evaluate(() => { window.__trashMutates = false })
 
+  /* ═══════════════════════════════════════════════════════════════════════
+   * 79. v0.7.71：含孙文件夹的「展开到最底层」双三角图标
+   * ═══════════════════════════════════════════════════════════════════════ */
+  console.log('\n== 79. v0.7.71（含孙文件夹三角左侧叠「展开到最底层」图标：点→展开到底 / 再点→折回；不占布局 / 不改勾选） ==')
+  /* 4 层数据：1 → f1 → f1a → f1b → f1c（f2 是叶子）。
+     「含孙」= 自己的某个子夹还有子夹 → 只有 f1（f1a 下有 f1b）、f1a（f1b 下有 f1c）显示图标；f1b / f1c / f2 不显示。
+     库根 1 也含孙，但 Q1 选 B：库根行（三横线那行）不显示图标。 */
+  const deepFolders79 = [
+    { id: '1', name: '01-参考库', parentId: '0', fileCount: 500, inTrash: false },
+    { id: 'f1', name: '01-品牌珠宝空间', parentId: '1', fileCount: 300, inTrash: false },
+    { id: 'f1a', name: '01a-细分空间', parentId: 'f1', fileCount: 120, inTrash: false },
+    { id: 'f1b', name: '01b-再下一层', parentId: 'f1a', fileCount: 30, inTrash: false },
+    { id: 'f1c', name: '01c-最底层', parentId: 'f1b', fileCount: 5, inTrash: false },
+    { id: 'f2', name: '02-同业珠宝空间', parentId: '1', fileCount: 80, inTrash: false },
+  ]
+  /* mock 读取 __f44_folders 的初始化脚本在 §44 才装过一次（页面级常驻）；这里再装一次让本节单独跑也成立 */
+  await page.addInitScript(() => {
+    try {
+      const raw = window.localStorage.getItem('__f44_folders')
+      if (raw) window.__foldersOverride = JSON.parse(raw)
+    } catch (e) { /* ignore */ }
+  })
+  await page.evaluate((fs) => {
+    localStorage.setItem('__f44_folders', JSON.stringify(fs))
+    localStorage.removeItem('__pc_store__:saved-scope')
+    try {
+      const s = JSON.parse(localStorage.getItem('__pc_store__:settings') || '{}')
+      s.scopeExpandedFolders = []
+      s.scopePinnedFolders = []
+      s.scopePin = false
+      s.scopePinViews = []
+      localStorage.setItem('__pc_store__:settings', JSON.stringify(s))
+    } catch (e) { /* ignore */ }
+    localStorage.removeItem('__pc_store__:last-error')
+  }, deepFolders79)
+  await page.goto(`http://127.0.0.1:${PORT}/index.prod.html?nohost=1`, { waitUntil: 'load' })
+  await page.waitForSelector('.topbar', { timeout: 15000 })
+  await wait(900)
+  await page.getByRole('button', { name: '扫描', exact: true }).click()
+  await page.waitForFunction(() => /扫描完成|缓存已保存|缓存保存失败/.test(document.body.innerText), null, { timeout: 20000 })
+  await wait(800)
+  await page.locator('.view-switch button', { hasText: '筛选' }).click()
+  await wait(500)
+  if ((await page.locator('.scope-panel').count()) === 0) await openPanel()
+  await wait(350)
+
+  const wrap79 = (id) => page.locator(`.folder-row-wrap[data-folder-id="${id}"]`).first()
+  const deepBtn79 = (id) => wrap79(id).locator('[data-expand-deep="1"]')
+  const rowInfo79 = () => page.evaluate(() =>
+    Object.fromEntries([...document.querySelectorAll('.folder-row-wrap[data-folder-id]')].map((w) => {
+      const d = w.querySelector('[data-expand-deep="1"]')
+      return [w.getAttribute('data-folder-id'), {
+        pad: Math.round(parseFloat(getComputedStyle(w).paddingLeft) || 0),
+        deep: d ? d.getAttribute('data-deep-state') : null,
+        open: d ? d.classList.contains('is-open') : null,
+        title: d ? d.getAttribute('title') : null,
+      }]
+    })),
+  )
+  const exp79 = async () => {
+    const s = JSON.parse((await page.evaluate(() => window.__readKey('settings'))) || '{}')
+    return (Array.isArray(s.scopeExpandedFolders) ? [...s.scopeExpandedFolders] : []).sort()
+  }
+  const chk79 = () => page.evaluate(() => ['1', 'f1', 'f2'].map((id) => {
+    const w = document.querySelector(`.folder-row-wrap[data-folder-id="${id}"]`)
+    const c = w && w.querySelector('.folder-row input[type="checkbox"]')
+    return id + '=' + (c && c.checked ? '1' : '0')
+  }).join(','))
+  const scopeTxt79 = () => page.evaluate(() => ((document.querySelector('.scope-main') || {}).innerText || '').replace(/\s+/g, ' ').trim())
+  const near79 = (a, b, tol = 1.5) => Math.abs(a - b) <= tol
+
+  /* 79a 初始（全折叠）：f1 有图标（closed）；f2 叶子没有；库根（含孙）也没有（Q1 B） */
+  const initRows79 = await rowInfo79()
+  ok(
+    '79a 含孙判定：f1 行有叠加三角（closed）/ f2 叶子行没有 / 库根行（也含孙）不显示（Q1 B）',
+    JSON.stringify(Object.keys(initRows79)) === JSON.stringify(['1', 'f1', 'f2']) &&
+      (await deepBtn79('f1').count()) === 1 && (await deepBtn79('f1').getAttribute('data-deep-state')) === 'closed' &&
+      (await deepBtn79('f2').count()) === 0 && (await deepBtn79('1').count()) === 0,
+    JSON.stringify(initRows79),
+  )
+
+  /* 79b 位置宽度不变：同层 f1（有图标）与 f2（无图标）的三角 / 勾选框 / 文件夹名坐标一致；图标 14 宽、落在三角左侧空位里 */
+  const geo79 = await page.evaluate(() => {
+    const R = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x * 10) / 10, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 } }
+    const pick = (id) => {
+      const w = document.querySelector(`.folder-row-wrap[data-folder-id="${id}"]`)
+      const d = w.querySelector('[data-expand-deep="1"]')
+      return {
+        wrap: R(w), caret: R(w.querySelector('.folder-carets')), cb: R(w.querySelector('.folder-row input[type="checkbox"]')),
+        name: R(w.querySelector('.folder-name')), deep: d ? R(d) : null,
+      }
+    }
+    return { f1: pick('f1'), f2: pick('f2') }
+  })
+  ok(
+    '79b 不动现有布局：f1 与 f2 的三角 / 勾选框 / 文件夹名 x 坐标一致、三角宽仍 24；叠加图标宽 14，完整落在三角左侧空位内且不越出行框',
+    Boolean(geo79.f1.deep) && near79(geo79.f1.caret.x, geo79.f2.caret.x) && near79(geo79.f1.cb.x, geo79.f2.cb.x) &&
+      near79(geo79.f1.name.x, geo79.f2.name.x) && near79(geo79.f1.caret.w, 24, 1) && near79(geo79.f2.caret.w, 24, 1) &&
+      near79(geo79.f1.deep.w, 14, 1) && geo79.f1.deep.x >= geo79.f1.wrap.x - 0.6 && geo79.f1.deep.x + geo79.f1.deep.w <= geo79.f1.caret.x + 0.6,
+    JSON.stringify(geo79),
+  )
+
+  /* 79c 点 f1 的图标 → 一次展开到最底层：f1a / f1b / f1c 全部出现，逐层缩进 14px */
+  const chkPre79 = await chk79()
+  const scopePre79 = await scopeTxt79()
+  await deepBtn79('f1').click()
+  await wait(450)
+  const after79c = await rowInfo79()
+  const exp79c = await exp79()
+  ok(
+    '79c 点 f1 图标 → 一次展开到底：f1a(缩进 28) / f1b(42) / f1c(56) 行全出现；f1、f1a 图标切到 open（title=折叠这一支）、f1b/f1c 无图标；展开集落盘含 f1/f1a/f1b（不含叶子 f1c）',
+    ['f1a', 'f1b', 'f1c'].every((id) => Boolean(after79c[id])) && after79c.f1a.pad === 28 && after79c.f1b.pad === 42 && after79c.f1c.pad === 56 &&
+      after79c.f1.deep === 'open' && after79c.f1.open === true && after79c.f1a.deep === 'open' && after79c.f1a.open === true &&
+      after79c.f1b.deep === null && after79c.f1c.deep === null &&
+      after79c.f1.title === '折叠这一支（回到展开前的状态）' &&
+      ['f1', 'f1a', 'f1b'].every((id) => exp79c.includes(id)) && !exp79c.includes('f1c'),
+    JSON.stringify({ after79c, exp79c }),
+  )
+
+  /* 79d 再点同一图标 → 折回展开前状态（两态互切，Q3） */
+  await deepBtn79('f1').click()
+  await wait(450)
+  const after79d = await rowInfo79()
+  const exp79d = await exp79()
+  ok(
+    '79d 再点同一图标 → 折回展开前状态：f1a/f1b/f1c 行消失、f1 图标回 closed（title=展开到最底层）、展开集收回 f1/f1a/f1b',
+    JSON.stringify(Object.keys(after79d)) === JSON.stringify(['1', 'f1', 'f2']) && after79d.f1.deep === 'closed' && after79d.f1.open === false &&
+      after79d.f1.title === '展开到最底层（含所有下级文件夹）' &&
+      ['f1', 'f1a', 'f1b'].every((id) => !exp79d.includes(id)),
+    JSON.stringify({ after79d, exp79d }),
+  )
+  ok(
+    '79i-1 点图标不改勾选与范围：f1 整支展开 / 折回前后，1/f1/f2 的勾选状态与主范围文字都没变',
+    (await chk79()) === chkPre79 && (await scopeTxt79()) === scopePre79,
+    JSON.stringify({ chkPre79, chkNow: await chk79(), scopePre79, scopeNow: await scopeTxt79() }),
+  )
+
+  /* 79e 只点子夹 f1a 自己的图标：只展开 f1a 这一支；再点折回不影响手动展开的 f1 */
+  await wrap79('f1').locator('.folder-carets').click()
+  await wait(350)
+  const pre79e = await rowInfo79()
+  ok(
+    '79e-0 只用原三角展开 f1 → 只出现 f1a 行（f1 与 f1a 的图标都还是 closed，因为孙还没展开）',
+    Boolean(pre79e.f1a) && !pre79e.f1b && pre79e.f1a.deep === 'closed' && pre79e.f1.deep === 'closed',
+    JSON.stringify(pre79e),
+  )
+  await deepBtn79('f1a').click()
+  await wait(450)
+  const mid79e = await rowInfo79()
+  const expMid79e = await exp79()
+  ok(
+    '79e 点 f1a 自己的图标 → 展开 f1b / f1c（f1b 42 / f1c 56）；f1a open；f1 因整支已全展开图标也变 open；落盘含 f1a/f1b',
+    Boolean(mid79e.f1b) && Boolean(mid79e.f1c) && mid79e.f1b.pad === 42 && mid79e.f1c.pad === 56 &&
+      mid79e.f1a.deep === 'open' && mid79e.f1.deep === 'open' && expMid79e.includes('f1a') && expMid79e.includes('f1b'),
+    JSON.stringify({ mid79e, expMid79e }),
+  )
+  await deepBtn79('f1a').click()
+  await wait(450)
+  const back79e = await rowInfo79()
+  const expBack79e = await exp79()
+  ok(
+    '79e-2 再点 f1a 图标 → f1b/f1c 消失，f1a 行还在（f1 是手动展开的，不受影响）；f1a 与 f1 图标都回 closed；落盘保留 f1、收回 f1a/f1b',
+    Boolean(back79e.f1a) && !back79e.f1b && !back79e.f1c && back79e.f1a.deep === 'closed' && back79e.f1.deep === 'closed' &&
+      expBack79e.includes('f1') && !expBack79e.includes('f1a') && !expBack79e.includes('f1b'),
+    JSON.stringify({ back79e, expBack79e }),
+  )
+
+  /* 79f 父夹已被手动展开时点 f1 图标：补展开余下；再点只收回图标展开的部分（f1a 行保留） */
+  await deepBtn79('f1').click()
+  await wait(450)
+  const mid79f = await rowInfo79()
+  ok(
+    '79f 手动展开过 f1 后再点 f1 图标 → 补展开余下：f1b / f1c 出现，f1a 行保留，f1 与 f1a 图标变 open',
+    Boolean(mid79f.f1a) && Boolean(mid79f.f1b) && Boolean(mid79f.f1c) && mid79f.f1.deep === 'open' && mid79f.f1a.deep === 'open',
+    JSON.stringify(mid79f),
+  )
+  await deepBtn79('f1').click()
+  await wait(450)
+  const back79f = await rowInfo79()
+  const expBack79f = await exp79()
+  ok(
+    '79f-2 再点 f1 图标 → 只收回图标展开的部分：f1a 行仍在（手动展开保留）、f1b/f1c 消失；f1 图标 closed；落盘仍有 f1',
+    Boolean(back79f.f1a) && !back79f.f1b && !back79f.f1c && back79f.f1a.deep === 'closed' && back79f.f1.deep === 'closed' && expBack79f.includes('f1'),
+    JSON.stringify({ back79f, expBack79f }),
+  )
+
+  /* 79g 搜索时隐藏图标（Q4 A） */
+  await page.locator('.scope-search').fill('珠宝')
+  await wait(400)
+  const searchDeep79 = await page.evaluate(() => ({
+    deep: document.querySelectorAll('.folder-deep').length,
+    rows: [...document.querySelectorAll('.folder-row-wrap[data-folder-id]')].map((w) => w.getAttribute('data-folder-id')),
+  }))
+  ok(
+    '79g 搜索时隐藏叠加三角（Q4）：搜「珠宝」出 f1 / f2 行，但 .folder-deep 一个都没有',
+    searchDeep79.deep === 0 && searchDeep79.rows.includes('f1') && searchDeep79.rows.includes('f2'),
+    JSON.stringify(searchDeep79),
+  )
+  await page.locator('.scope-search').fill('')
+  await wait(400)
+  const backDeep79 = await page.evaluate(() => [...document.querySelectorAll('.folder-row-wrap[data-folder-id]')].filter((w) => w.querySelector('.folder-deep')).map((w) => w.getAttribute('data-folder-id')))
+  ok(
+    '79g-2 清空搜索 → 图标回来：此时 f1 仍展开着 → f1 与 f1a 两行有图标（f2 / f1b / f1c 没有）',
+    JSON.stringify(backDeep79) === JSON.stringify(['f1', 'f1a']),
+    JSON.stringify(backDeep79),
+  )
+
+  /* 79h 置顶行（Q2）：同样显示图标、点了同样展开到底 */
+  await wrap79('f1').locator('.folder-pin').click()
+  await wait(400)
+  const pinInfo79 = await page.evaluate(() => {
+    const w = document.querySelector('.folder-pins .folder-row-wrap[data-pinned-row="1"]')
+    if (!w) return null
+    const d = w.querySelector('[data-expand-deep="1"]')
+    const R = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x * 10) / 10, w: Math.round(r.width * 10) / 10 } }
+    return { has: Boolean(d), state: d ? d.getAttribute('data-deep-state') : null, wrap: R(w), deep: d ? R(d) : null, caret: R(w.querySelector('.folder-carets')) }
+  })
+  ok(
+    '79h 置顶行（Q2）同样有图标：置顶块里 f1 行显示 closed 图标（宽 14，贴行首 0 处，落在原本空着的 24px 三角占位左半边里）',
+    Boolean(pinInfo79) && pinInfo79.has && pinInfo79.state === 'closed' && pinInfo79.deep &&
+      near79(pinInfo79.deep.x, pinInfo79.wrap.x, 0.6) && near79(pinInfo79.deep.w, 14, 1) &&
+      pinInfo79.deep.x + pinInfo79.deep.w <= pinInfo79.caret.x + pinInfo79.caret.w + 0.6,
+    JSON.stringify(pinInfo79),
+  )
+  const pinWrap79 = page.locator('.folder-pins .folder-row-wrap[data-pinned-row="1"]').first()
+  await pinWrap79.locator('[data-expand-deep="1"]').click()
+  await wait(450)
+  const pinOpen79 = await page.evaluate(() => {
+    const d = document.querySelector('.folder-pins [data-expand-deep="1"]')
+    return {
+      state: d ? d.getAttribute('data-deep-state') : null,
+      f1b: Boolean(document.querySelector('.folder-row-wrap[data-folder-id="f1b"]')),
+      f1c: Boolean(document.querySelector('.folder-row-wrap[data-folder-id="f1c"]')),
+    }
+  })
+  ok(
+    '79h-2 点置顶行的图标 → 主树里 f1 这一支同样展开到底（f1b / f1c 行出现），置顶行图标变 open',
+    pinOpen79.state === 'open' && pinOpen79.f1b && pinOpen79.f1c,
+    JSON.stringify(pinOpen79),
+  )
+  await pinWrap79.locator('.folder-pin').click()
+  await wait(450)
+  ok(
+    '79h-3 取消置顶 → 置顶块消失，原树行仍在',
+    (await page.locator('.folder-pins').count()) === 0 && (await wrap79('f1').count()) === 1,
+  )
+
+  /* 收尾：移除数据覆盖、还原设置、关面板 */
+  await page.evaluate(() => {
+    localStorage.removeItem('__f44_folders')
+    try {
+      const s = JSON.parse(localStorage.getItem('__pc_store__:settings') || '{}')
+      s.scopeExpandedFolders = []
+      s.scopePinnedFolders = []
+      localStorage.setItem('__pc_store__:settings', JSON.stringify(s))
+    } catch (e) { /* ignore */ }
+  })
+  await page.keyboard.press('Escape')
+  await wait(250)
+
   console.log('\n== 13. 控制台错误 ==')
 
 
