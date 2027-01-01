@@ -12026,12 +12026,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     return { f1: pick('f1'), f2: pick('f2') }
   })
   ok(
-    '79b 不动现有布局：f1 与 f2 的三角 / 勾选框 / 文件夹名 x 坐标一致、三角宽仍 24；双三角图标 22×16（≥20 宽）、两条空心描边 path、右缘贴三角左缘',
+    '79b 不动现有布局：f1 与 f2 的三角 / 勾选框 / 文件夹名 x 坐标一致、三角宽仍 24；按钮热区仍 22×26；双三角图标按比例缩到 11×8（= 右侧实心 ▸ 墨高 7px）、两条空心描边 path、靠右贴三角（缝 ≤3px）',
     Boolean(geo79.f1.deep) && near79(geo79.f1.caret.x, geo79.f2.caret.x) && near79(geo79.f1.cb.x, geo79.f2.cb.x) &&
       near79(geo79.f1.name.x, geo79.f2.name.x) && near79(geo79.f1.caret.w, 24, 1) && near79(geo79.f2.caret.w, 24, 1) &&
       near79(geo79.f1.deep.w, 22, 1) && near79(geo79.f1.deep.h, 26, 1) &&
       near79(geo79.f1.deep.x, geo79.f1.wrap.x - 8, 1) && near79(geo79.f1.deep.x + geo79.f1.deep.w, geo79.f1.caret.x, 1) &&
-      Boolean(geo79.f1.svg) && geo79.f1.svg.w >= 20 && geo79.f1.svg.h >= 14 &&
+      Boolean(geo79.f1.svg) && near79(geo79.f1.svg.w, 11, 1) && near79(geo79.f1.svg.h, 8, 1) &&
+      geo79.f1.svg.x + geo79.f1.svg.w <= geo79.f1.caret.x + 0.6 && geo79.f1.svg.x + geo79.f1.svg.w >= geo79.f1.caret.x - 3 &&
       geo79.f1.paths === 2 && geo79.f1.filled.every((f) => f === 'none'),
     JSON.stringify(geo79),
   )
@@ -12155,10 +12156,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
     }
   })
   ok(
-    '79h 置顶行（Q2）同样有图标：置顶块里 f1 行显示 closed 双三角（22×16，贴行首 0 处，落在原本空着的 24px 三角占位里）',
+    '79h 置顶行（Q2）同样有图标：置顶块里 f1 行显示 closed 双三角（图标 11×8 = 同 ▸ 高，按钮热区 22×26 贴行首 0 处，落在原 24px 空三角占位里）',
     Boolean(pinInfo79) && pinInfo79.has && pinInfo79.state === 'closed' && pinInfo79.deep &&
       near79(pinInfo79.deep.x, pinInfo79.wrap.x, 0.6) && near79(pinInfo79.deep.w, 22, 1) && near79(pinInfo79.deep.h, 26, 1) &&
-      Boolean(pinInfo79.svg) && pinInfo79.svg.w >= 20 && pinInfo79.svg.h >= 14 &&
+      Boolean(pinInfo79.svg) && near79(pinInfo79.svg.w, 11, 1) && near79(pinInfo79.svg.h, 8, 1) &&
       pinInfo79.deep.x + pinInfo79.deep.w <= pinInfo79.caret.x + pinInfo79.caret.w + 0.6,
     JSON.stringify(pinInfo79),
   )

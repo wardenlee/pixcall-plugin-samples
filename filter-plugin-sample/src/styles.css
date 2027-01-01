@@ -4591,13 +4591,13 @@ body.is-marquee .toolbar {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  /* v0.7.73：按钮 22×26（原 14×26）配合放大后的双三角图标（22×16），点击更容易 */
+  /* v0.7.73：按钮热区 22×26（点击更容易）；v0.7.74：图标按比例缩到 11×8（与右侧实心 ▸ 同高），靠右贴三角放、留 1px 缝 */
   width: 22px;
   height: 26px;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  padding: 0;
+  justify-content: flex-end;
+  padding: 0 1px 0 0;
   margin: 0;
   border: none;
   border-radius: 4px;

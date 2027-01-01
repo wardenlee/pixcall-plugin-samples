@@ -103,14 +103,15 @@ export function IconMenu({ size = 14, style, title }: IconProps) {
 }
 
 /**
- * 展开到最底层（v0.7.71 加；v0.7.73 换形）：两个左右部分重叠的空心三角（宽 22×高 16，与右侧原生实心 ▸ 区分）——
+ * 展开到最底层（v0.7.71 加；v0.7.73 换形；v0.7.74 按比例缩到与右侧实心 ▸ 同高）：两个左右部分重叠的空心三角
+ * —— 画布仍按 22×16 设计，按比例渲染成 11×8：墨迹高 = (12+2)×8/16 = 7px，与原生 ▸（22px 字体下墨高 7px）一样高；
  * 用户反馈原来「空心大三角 + 内层实心小三角」在 12px 下糊成一个空心三角、太小看不清也难点，
  * 改为两个重叠的空心三角、整体放大（描边 1.7、两三角重叠约 1px、少留空隙）。
  * 用在「含孙文件夹」的树行左侧（原三角左边的空位里），点击 = 把该夹子树展开到最底层 / 再点折回。
  */
 export function IconExpandDeep({
-  width = 22,
-  height = 16,
+  width = 11,
+  height = 8,
   style,
   title,
 }: {
@@ -126,7 +127,7 @@ export function IconExpandDeep({
       viewBox="0 0 22 16"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.7}
+      strokeWidth={2}
       strokeLinejoin="round"
       strokeLinecap="round"
       aria-hidden={title ? undefined : true}
